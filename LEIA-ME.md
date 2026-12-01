@@ -16,6 +16,8 @@
   real da aba). Planilha, PDF, e-mail e pastas do Dropbox continuam como antes,
   e cada equipe tem o seu RDO do dia (um não substitui o outro).
 - Outros projetos: nada muda (cadastro inteiro na lista, caixinha opcional).
+- **Aviso acima dos técnicos**: com a DOLORES escolhida mostra "12 técnicos do projeto
+  DOLORES" (e não o cadastro inteiro). `sw.js` v83.
 - **O card Equipe nunca trava**: antes, quem recebia a equipe do último RDO ficava
   com os técnicos desabilitados até tocar em "Editar". Agora vêm preenchidos e
   livres para trocar (função `aplicarUltimoRdo`).

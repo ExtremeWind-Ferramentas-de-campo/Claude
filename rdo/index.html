@@ -909,6 +909,7 @@ function aplicarProjetoRdo(comEquipe){
     dica.textContent=t; dica.hidden=false;
   }
 
+  try{ atualizarContagemTecnicos(); }catch(_){}   /* "12 técnicos do projeto DOLORES" */
   if(comEquipe){
     const meu=String((SESSAO&&SESSAO.mat)||'');
     const outros=(p.equipe||[]).filter(t=>String(t.mat)!==meu);
@@ -1060,7 +1061,20 @@ function matsDoProjetoAtual(){
   return mats.length ? mats : null;
 }
 /** Trocou para a DOLORES: tira da equipe (menos a 1ª linha) quem não é da Dolores. */
+/** Aviso verde acima dos técnicos: na DOLORES conta só os do projeto ("12 técnicos do
+    projeto DOLORES"); nos outros, o cadastro inteiro, como antes. */
+function atualizarContagemTecnicos(){
+  if(!MM.carregado) return;
+  const mats=matsDoProjetoAtual();
+  if(mats){
+    const n=MM.lista.filter(t=>mats.indexOf(normMatJs(t.mat))>=0).length;
+    mmStatus(n+' técnicos do projeto '+selParque.value,'#15803D');
+  }else{
+    mmStatus(MM.lista.length+' técnicos disponíveis','#15803D');
+  }
+}
 function limparTecnicosForaDoProjeto(){
+  atualizarContagemTecnicos();   /* o aviso de "saiu da equipe", se houver, vem depois e fica */
   const mats=matsDoProjetoAtual();
   if(!mats) return 0;
   let n=0;
@@ -1568,6 +1582,7 @@ function mmAplicar(lista,origem){
   }else{
     mmStatus(MM.lista.length+' técnicos disponíveis','#15803D');
     try{ localStorage.setItem(MM_LS_KEY,JSON.stringify(MM.lista)); }catch(_){}
+    try{ atualizarContagemTecnicos(); }catch(_){}   /* Dolores já escolhida: mostra os do projeto */
   }
   return true;
 }
