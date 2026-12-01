@@ -13,7 +13,8 @@
 - Rascunho/último RDO antigos guardavam "TUCANO 2": não voltam sozinhos no campo
   Projeto (o técnico escolhe de novo; quem está na aba SUPERVISORES recebe pelo projeto).
 - Só mudou o `rdo/index.html` (funções `grupoDoParque`, `ehGrupo`, `sugerirEquipeNum`).
-  Cópia de antes: `rdo/index.html.bak-2026-12-01c`. `sw.js` v84.
+  Cópia de antes: `rdo/index.html.bak-2026-12-01c`. `sw.js` v84, depois v85 (só para forçar
+  os celulares a apagarem o cache antigo e baixarem tudo de novo).
 
 ## Atualização de 01/12/2026 (2) — RDO: DOLORES como um projeto só + 1 RDO por técnico por dia
 
