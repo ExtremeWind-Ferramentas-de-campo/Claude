@@ -25,6 +25,12 @@
  *     mode:overwrite -> o PDF do dia é substituído, não duplicado.
  *   - Aba Relatorios ganhou a coluna "Matricula_login".
  *
+ * v18: RDO refeito substitui o anterior do MESMO PARQUE + DATA (qualquer técnico)
+ *      ou do mesmo técnico + data. Grava o novo ANTES de apagar o antigo; aba e
+ *      cabeçalhos achados sem ligar para acento/espaço; exclusão em blocos;
+ *      ID com a matrícula no fim. Faxina das sobras: limparDuplicados().
+ * v17: campo Dano (PDF + coluna nova "Dano" no fim da aba Relatorios). Turbina,
+ *      blade e dano podem vir com vários valores separados por " / ".
  * v16: SEM MUDANÇA no backend (Próxima atividade virou campo de busca no html).
  * v15: PDF: "Resumo da atividade" virou "Atividade realizada"; campos pareados.
  * v14: SEM MUDANÇA no backend (rolagem das listas suspensas no html).
@@ -49,7 +55,7 @@
 
 /* Banco de inputs guardado só 10 min: o que for editado na planilha aparece no
    app em até 10 min, sem precisar rodar limparCacheInputs(). */
-var IN_CACHE_KEY = 'INPUTS_V4';   /* V4: + "projetos" (troca de chave = cache antigo ignorado) */
+var IN_CACHE_KEY = 'INPUTS_V6';   /* V6: projetos.equipes (técnicos por parque). Troca de chave = cache antigo ignorado */
 var IN_CACHE_SEG = 600;
 
 /* Abas do Banco de inputs (sobrescrevíveis por Propriedade do Script) */
@@ -71,8 +77,10 @@ function enviarRdo(dados) {
   }
 
   var props = PropertiesService.getScriptProperties();
-  var id = gerarId();
   var matLogin = sess.mat;
+  /* matrícula no ID: dois técnicos enviando no mesmo segundo não dividem o mesmo
+     ID (aí a limpeza de um apagaria linhas do outro) */
+  var id = gerarId() + '-' + normMat(matLogin);
 
   /* trava: dois envios do mesmo técnico não podem apagar/gravar ao mesmo tempo */
   var lock = LockService.getScriptLock();
@@ -85,24 +93,41 @@ function enviarRdo(dados) {
     };
   }
 
-  var subst, linkPdf, pdfBlob, gravou;
+  var subst = { apagou: 0, ids: [], caminhos: [] }, linkPdf, pdfBlob, gravou;
   try {
-    /* 1) apaga o RDO anterior do mesmo técnico na mesma data */
-    subst = apagarRdoAnterior(props, matLogin, dados.data_exp);
+    /* 1) só LOCALIZA o RDO anterior (mesmo parque + data, ou mesmo técnico + data).
+          Nada é apagado antes de o novo estar gravado: se o envio cair no meio,
+          o RDO antigo continua inteiro em vez de sumir pela metade. */
+    var ant = acharRdoAnterior(props, matLogin, dados);
+
+    /* 01/12/2026: cada técnico só pode estar em 1 RDO por dia. Confere ANTES de
+       gravar qualquer coisa; o RDO que este envio substitui não conta. */
+    var conf = conflitoTecnicosDoDia(props, dados, ant);
+    if (conf.length) {
+      return {
+        ok: false, conflito: true,
+        erro: 'Cada técnico só pode estar em 1 RDO por dia. Já estão em outro RDO de '
+          + dataBr(normData(dados.data_exp)) + ': '
+          + conf.map(function (c) { return c.nome + ' (mat. ' + c.mat + ')' + (c.parque ? ' — ' + c.parque : ''); }).join('; ')
+          + '. Tire esses nomes da equipe e envie de novo.'
+      };
+    }
 
     /* 2) gera e sobe o PDF (mesmo nome = sobrescreve o do dia) */
     pdfBlob = gerarPdf(dados, id);
     linkPdf = uploadDropbox(pdfBlob, dados, id, props, matLogin);
 
-    /* 3) se o RDO refeito mudou de cliente/parque, o PDF antigo ficaria órfão */
-    if (subst.caminhoAntigo) {
+    /* 3) grava as linhas novas */
+    gravou = gravarSheets(dados, id, linkPdf, props, matLogin);
+
+    /* 4) agora sim apaga o anterior nas três abas, e os PDFs dele que não
+          foram sobrescritos (outro técnico, ou parque trocado) */
+    if (ant.ids.length) {
+      subst = apagarRdoAnterior(props, ant);
       var base = props.getProperty('DROPBOX_FOLDER') || '/Relatorios';
       var novo = montarCaminho(dados, id, base, matLogin).path;
-      if (subst.caminhoAntigo !== novo) apagarDropbox(subst.caminhoAntigo, props);
+      ant.caminhos.forEach(function (c) { if (c && c !== novo) apagarDropbox(c, props); });
     }
-
-    /* 4) grava as linhas novas */
-    gravou = gravarSheets(dados, id, linkPdf, props, matLogin);
   } finally {
     try { lock.releaseLock(); } catch (eR) {}
   }
@@ -147,15 +172,13 @@ function lerInputs() {
     comuns: atv.comuns,
     feriado: atv.feriado
   };
-  var pc = lerAbaParqueCliente(ss, props);
-  out.clientes = pc.clientes;
-  out.parques = pc.parques;
-
-  /* listas da aba SUPERVISORES (Code.gs), para o técnico sem projeto escolher
-     um parque que existe — com o número da equipe no nome. Sem a aba, o RDO
-     continua funcionando só com PARQUE E CLIENTE. */
+  /* Cliente e parque vêm SÓ da aba SUPERVISORES (Code.gs), com SITUAÇÃO = Em
+     andamento. A antiga aba PARQUE E CLIENTE foi aposentada: não é mais lida,
+     e a falta dela não derruba as outras listas (atividades, tipo de reparo...). */
   try { out.projetos = resumoProjetos(lerProjetos()); }
   catch (eSup) { out.projetos = { clientes: [], parques: {}, supervisores: [], erro: String(eSup) }; }
+  out.clientes = out.projetos.clientes;
+  out.parques = out.projetos.parques;
 
   if (cache) { try { cache.put(IN_CACHE_KEY, JSON.stringify(out), IN_CACHE_SEG); } catch (e3) {} }
   return out;
@@ -528,6 +551,7 @@ function montarHtml(d) {
       '<table style="width:100%;border-collapse:collapse;table-layout:fixed;">'
       + linha('Local de atividade', esc(d.local))
       + linha2('Turbina (WTG)', esc(d.turbina), 'Blade', esc(d.blade))
+      + linha('Dano', esc(d.dano) || '—')
       + linha2('Parada da WTG', esc(d.parada), 'WTG posto em marcha', esc(d.marcha))
       + linha2('Fibra-on', esc(d.fibraon), 'Fibra-off', esc(d.fibraoff))
       + '</table>')
@@ -709,8 +733,17 @@ function gravarSheets(dados, id, linkPdf, props, matLogin) {
     na((dados.proxima || []).join('; ')), na(dados.avanco),
     na(dados.tipo_reparo), (dados.finalizado === true || dados.finalizado === 'SIM') ? 'SIM' : 'NÃO',
     na(matLogin ? normMat(matLogin) : (equipe[0] ? equipe[0].mat : '')),
-    na(linkPdf)
+    na(linkPdf),
+    /* v17: Dano entrou no FIM da linha (depois do Link_PDF) para não deslocar
+       as colunas que já existem. Vários danos/turbinas/blades vêm separados por " / ". */
+    na(dados.dano)
   ];
+  /* cabeçalho da coluna nova, uma vez só */
+  if (rel.getMaxColumns() < linhaRel.length) {
+    rel.insertColumnsAfter(rel.getMaxColumns(), linhaRel.length - rel.getMaxColumns());
+  }
+  var celCab = rel.getRange(1, linhaRel.length);
+  if (!String(celCab.getValue() || '').trim()) celCab.setValue('Dano').setFontWeight('bold');
 
   /* --- Funcionarios: formato longo, 1 linha por técnico --- */
   var linhasFun = equipe.map(function (t) {
@@ -824,54 +857,150 @@ function diagnosticoAbas() {
 /* ===================== UM RDO POR TÉCNICO POR DIA ===================== */
 
 /**
- * Apaga o RDO anterior do mesmo técnico (matrícula de quem logou) na mesma
- * data de expediente, nas três abas. Devolve:
- *   { apagou: n, ids: [...], caminhoAntigo: '/...pdf' | '' }
- * `caminhoAntigo` é reconstruído a partir do cliente/parque/data da linha
- * antiga — serve para apagar o PDF órfão se o RDO refeito trocou de parque.
+ * Localiza (sem apagar) os RDOs que o envio atual substitui, na aba Relatorios:
+ *   - mesma data de expediente E mesmo parque (qualquer técnico — a equipe
+ *     refez o RDO do dia), ou
+ *   - mesma data E mesmo técnico logado (refez com o parque trocado).
+ * Devolve { ids: [...], caminhos: ['/...pdf'] } — os caminhos dos PDFs antigos
+ * são reconstruídos com o cliente/parque/matrícula de cada linha.
+ *
+ * Aba e cabeçalhos achados sem ligar para acento/caixa/espaço: antes o nome
+ * tinha que ser exato e, se não fosse, a limpeza desistia calada enquanto a
+ * gravação (tolerante) seguia gravando — era daí que sobravam linhas.
  */
-function apagarRdoAnterior(props, matLogin, dataExp) {
-  var vazio = { apagou: 0, ids: [], caminhoAntigo: '' };
+function acharRdoAnterior(props, matLogin, dados) {
+  var vazio = { ids: [], caminhos: [] };
   var mat = normMat(matLogin);
-  var data = normData(dataExp);
-  if (!mat || !data) return vazio;
+  var data = normData(dados.data_exp);
+  var parque = chaveNome(dados.parque || '');
+  if (!data) return vazio;
 
   var ss = SpreadsheetApp.openById(props.getProperty('SHEET_ID'));
-  var rel = ss.getSheetByName('Relatorios');
+  var rel = acharAbaFlex(ss, 'Relatorios');
   if (!rel || rel.getLastRow() < 2) return vazio;
 
-  var iMat = idxCabecalho(rel, 'Matricula_login');
-  var iData = idxCabecalho(rel, 'Data_exp');
-  var iCli = idxCabecalho(rel, 'Cliente');
-  var iParq = idxCabecalho(rel, 'Parque');
-  if (iMat < 0 || iData < 0) return vazio;   /* planilha não migrada: não apaga nada */
+  var iMat = idxCabFlex(rel, 'Matricula_login');
+  var iData = idxCabFlex(rel, 'Data_exp');
+  var iCli = idxCabFlex(rel, 'Cliente');
+  var iParq = idxCabFlex(rel, 'Parque');
+  if (iData < 0 || (iMat < 0 && iParq < 0)) {
+    Logger.log('acharRdoAnterior: cabeçalhos Data_exp/Parque/Matricula_login não encontrados na aba ' + rel.getName());
+    return vazio;
+  }
 
   var v = rel.getDataRange().getValues();
-  var linhas = [], ids = [], caminho = '';
+  var ids = [], caminhos = [];
   var base = props.getProperty('DROPBOX_FOLDER') || '/Relatorios';
-
   for (var r = 1; r < v.length; r++) {
-    if (normMat(v[r][iMat]) !== mat) continue;
-    if (normData(v[r][iData]) !== data) continue;
-    linhas.push(r + 1);
-    ids.push(String(v[r][0]));
-    if (!caminho && iCli >= 0 && iParq >= 0) {
-      caminho = montarCaminho(
-        { cliente: v[r][iCli], parque: v[r][iParq], data_exp: normData(v[r][iData]) },
-        '', base, mat
-      ).path;
+    var idLinha = String(v[r][0]).trim();
+    if (!idLinha || normData(v[r][iData]) !== data) continue;
+    var mesmoParque = iParq >= 0 && parque && chaveNome(v[r][iParq]) === parque;
+    var mesmoTecnico = iMat >= 0 && mat && normMat(v[r][iMat]) === mat;
+    if (!mesmoParque && !mesmoTecnico) continue;
+    if (ids.indexOf(idLinha) < 0) ids.push(idLinha);
+    if (iCli >= 0 && iParq >= 0) {
+      var c = montarCaminho({ cliente: v[r][iCli], parque: v[r][iParq], data_exp: data },
+                            '', base, iMat >= 0 ? v[r][iMat] : '').path;
+      if (caminhos.indexOf(c) < 0) caminhos.push(c);
     }
   }
-  if (!linhas.length) return vazio;
+  return { ids: ids, caminhos: caminhos };
+}
 
-  /* de baixo para cima, senão os índices mudam no meio do caminho */
-  linhas.sort(function (a, b) { return b - a; });
-  linhas.forEach(function (n) { rel.deleteRow(n); });
+/**
+ * 01/12/2026 — Técnicos deste envio que JÁ estão em outro RDO do mesmo dia
+ * (coluna Matriculas da aba Relatorios). Os RDOs que este envio substitui
+ * (ant.ids: mesma equipe + data, ou mesmo técnico logado + data) não contam.
+ * Devolve [{ mat, nome, parque }]; [] = pode gravar.
+ */
+function conflitoTecnicosDoDia(props, dados, ant) {
+  var data = normData(dados.data_exp);
+  if (!data) return [];
+  var meus = {};
+  normEquipe(dados.tecnicos).forEach(function (t) {
+    var m = normMat(t.mat);
+    if (m && !meus[m]) meus[m] = t.nome || m;
+  });
+  if (!Object.keys(meus).length) return [];
 
-  apagarLinhasPorId(acharAbaFlex(ss, 'Atividades'), ids);
-  apagarLinhasPorId(acharAbaFlex(ss, 'Funcionarios'), ids);
+  var ss = SpreadsheetApp.openById(props.getProperty('SHEET_ID'));
+  var rel = acharAbaFlex(ss, 'Relatorios');
+  if (!rel || rel.getLastRow() < 2) return [];
+  var iData = idxCabFlex(rel, 'Data_exp');
+  var iMats = idxCabFlex(rel, 'Matriculas');
+  var iParq = idxCabFlex(rel, 'Parque');
+  if (iData < 0 || iMats < 0) {
+    Logger.log('conflitoTecnicosDoDia: cabeçalhos Data_exp/Matriculas não encontrados — regra não conferida');
+    return [];
+  }
 
-  return { apagou: linhas.length, ids: ids, caminhoAntigo: caminho };
+  var subst = {};
+  ((ant && ant.ids) || []).forEach(function (i) { subst[String(i).trim()] = true; });
+  var v = rel.getDataRange().getValues();
+  var out = [], visto = {};
+  for (var r = 1; r < v.length; r++) {
+    var id = String(v[r][0]).trim();
+    if (!id || subst[id] || normData(v[r][iData]) !== data) continue;
+    String(v[r][iMats] == null ? '' : v[r][iMats]).split(/[^0-9]+/).forEach(function (x) {
+      var m = normMat(x);
+      if (m && meus[m] && !visto[m]) {
+        visto[m] = true;
+        out.push({ mat: m, nome: meus[m], parque: iParq >= 0 ? String(v[r][iParq] || '') : '' });
+      }
+    });
+  }
+  return out;
+}
+
+/** Apaga das três abas as linhas dos IDs achados por acharRdoAnterior. */
+function apagarRdoAnterior(props, ant) {
+  var ss = SpreadsheetApp.openById(props.getProperty('SHEET_ID'));
+  var n = apagarLinhasPorId(acharAbaFlex(ss, 'Relatorios'), ant.ids);
+  apagarLinhasPorId(acharAbaFlex(ss, 'Atividades'), ant.ids);
+  apagarLinhasPorId(acharAbaFlex(ss, 'Funcionarios'), ant.ids);
+  return { apagou: n, ids: ant.ids, caminhos: ant.caminhos };
+}
+
+/**
+ * Faxina das sobras antigas (rodar à mão no editor):
+ *   limparDuplicados()      só LISTA no log o que seria apagado
+ *   limparDuplicados(true)  apaga de verdade
+ * Para cada dia + parque com mais de um RDO em Relatorios, fica só o mais
+ * recente (a linha mais de baixo) e os outros saem das três abas. Depois rode
+ * limparOrfaos(true) para tirar de Atividades/Funcionarios as linhas cujo RDO
+ * já não existe em Relatorios.
+ */
+function limparDuplicados(apagarDeVerdade) {
+  var props = PropertiesService.getScriptProperties();
+  var ss = SpreadsheetApp.openById(props.getProperty('SHEET_ID'));
+  var rel = acharAbaFlex(ss, 'Relatorios');
+  if (!rel || rel.getLastRow() < 2) { Logger.log('Relatorios vazia'); return; }
+  var iData = idxCabFlex(rel, 'Data_exp'), iParq = idxCabFlex(rel, 'Parque');
+  if (iData < 0 || iParq < 0) { Logger.log('cabeçalhos Data_exp/Parque não encontrados'); return; }
+
+  var v = rel.getDataRange().getValues();
+  var ultimo = {}, grupos = {};
+  for (var r = 1; r < v.length; r++) {
+    var id = String(v[r][0]).trim();
+    if (!id) continue;
+    var k = normData(v[r][iData]) + ' | ' + chaveNome(v[r][iParq]);
+    (grupos[k] = grupos[k] || []).push(id);
+    ultimo[k] = id;
+  }
+  var sai = [];
+  Object.keys(grupos).sort().forEach(function (k) {
+    if (grupos[k].length < 2) return;
+    var velhos = grupos[k].filter(function (id) { return id !== ultimo[k]; });
+    Logger.log(k + '  -> fica ' + ultimo[k] + ' | sai ' + velhos.join(', '));
+    sai = sai.concat(velhos);
+  });
+  if (!sai.length) { Logger.log('Nenhum dia/parque com RDO repetido.'); return; }
+  if (!apagarDeVerdade) {
+    Logger.log('\n' + sai.length + ' RDO(s) seriam apagados. Rode limparDuplicados(true) para apagar.');
+    return;
+  }
+  apagarRdoAnterior(props, { ids: sai, caminhos: [] });
+  Logger.log('\nApagados ' + sai.length + ' RDO(s) repetidos das três abas. Agora rode limparOrfaos(true).');
 }
 
 /**

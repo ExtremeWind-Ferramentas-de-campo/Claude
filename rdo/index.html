@@ -99,6 +99,9 @@
   .field:last-child{margin-bottom:0;}
   .row{display:flex;gap:10px;}
   .row>.field{flex:1;}
+  /* caixinha da equipe (0 a 6) ao lado do parque */
+  .row>.field.campo-eq{flex:0 0 86px;}
+  .campo-eq select{text-align:center;text-align-last:center;}
   /* chips */
   .chips{display:flex;flex-wrap:wrap;gap:8px;}
   .chip{position:relative;}
@@ -323,13 +326,24 @@
           <option>SIEMENS</option>
         </select>
       </div>
-      <div class="field">
-        <label class="req">Parque</label>
-        <select id="parque" required disabled>
-          <option value="">Escolha o cliente primeiro</option>
-        </select>
-        <div class="hint" id="hintProjeto" hidden></div>
+      <div class="row">
+        <div class="field">
+          <label class="req">Projeto</label>
+          <select id="parque" required disabled>
+            <option value="">Escolha o cliente primeiro</option>
+          </select>
+        </div>
+        <!-- 01/12/2026: número da equipe, livre de 0 a 6 -->
+        <div class="field campo-eq">
+          <label for="equipe_num">Equipe</label>
+          <select id="equipe_num" title="Número da equipe">
+            <option value="">—</option>
+            <option>0</option><option>1</option><option>2</option><option>3</option>
+            <option>4</option><option>5</option><option>6</option>
+          </select>
+        </div>
       </div>
+      <div class="hint" id="hintProjeto" hidden></div>
     </section>
 
     <!-- EQUIPE -->
@@ -739,6 +753,8 @@ function aplicarInputs(dados,origem){
   IN.comuns=dados.comuns||[];
   IN.feriado=dados.feriado||[];
   IN.projetos=dados.projetos||{clientes:[],parques:{},supervisores:[]};
+  /* mapa das listas só se a ação 'projeto' (mais nova) ainda não trouxe o dela */
+  if(!PROJ.pronto || !EQUIPES_MAPA) definirEquipes(IN.projetos.equipes);
   IN.ok=true;
 
   const cls=clientesDaLista();
@@ -841,9 +857,12 @@ async function carregarProjeto(){
   }
   if(r && r.ok){
     PROJ.dados=r.projeto||null;
-    try{ localStorage.setItem(chaveProjeto(),JSON.stringify({quando:Date.now(),projeto:PROJ.dados})); }catch(_){}
+    const equipes=(r.opcoes&&r.opcoes.equipes)||null;   /* técnicos de cada linha da aba SUPERVISORES */
+    definirEquipes(equipes);
+    try{ localStorage.setItem(chaveProjeto(),JSON.stringify({quando:Date.now(),projeto:PROJ.dados,equipes:equipes})); }catch(_){}
   }else if(guardado){
     PROJ.dados=guardado.projeto||null;
+    definirEquipes(guardado.equipes);
   }
   PROJ.pronto=true;
   talvezCarregarRascunho();
@@ -869,13 +888,23 @@ function aplicarProjetoRdo(comEquipe){
     selCliente.value=p.cliente;
     selCliente.dispatchEvent(new Event('change'));
   }
-  garantirOpcao(selParque,p.parque);
-  selParque.value=p.parque;
+  /* DOLORES: a linha da aba é "Dolores Eq 3", mas o campo mostra só o projeto
+     "DOLORES" e o 3 vai para a caixinha (que continua livre para trocar) */
+  const grupo=grupoDoParque(p.parque);
+  const alvo=grupo||p.parque;
+  garantirOpcao(selParque,alvo);
+  selParque.value=alvo;
   selCliente.disabled=true; selParque.disabled=true;
+  if(grupo){
+    const n=numeroDoParque(p.parque);
+    if(n && (!selEquipeNum.value || selEquipeNum.dataset.auto==='1')){ selEquipeNum.value=n; selEquipeNum.dataset.auto='1'; }
+  }else{
+    try{ sugerirEquipeNum(); }catch(_){}   /* caixinha da equipe continua livre */
+  }
   const bt=document.getElementById('edit_ident'); if(bt) bt.remove();
 
   if(dica){
-    let t='Cliente e parque preenchidos pelo seu projeto (aba SUPERVISORES).';
+    let t='Cliente e projeto preenchidos pela aba SUPERVISORES.';
     if(p.outros&&p.outros.length) t+=' Você também aparece em: '+p.outros.join('; ')+' — vale o de início mais recente. Se estiver errado, avise o supervisor.';
     dica.textContent=t; dica.hidden=false;
   }
@@ -942,11 +971,114 @@ function atualizarCamposSiemens(){
 
 selCliente.addEventListener('change',()=>{
   const lista=parquesDaLista(selCliente.value);
-  selParque.innerHTML = '<option value="">Selecione o parque…</option>'
-    + lista.map(p=>`<option>${escHtml(p)}</option>`).join('');
+  /* DOLORES Eq 1..4 viram uma opção só, "DOLORES" (ver PROJETOS_AGRUPADOS) */
+  const opcoes=[], visto={};
+  lista.forEach(p=>{ const v=grupoDoParque(p)||p; if(!visto[v]){ visto[v]=1; opcoes.push(v); } });
+  selParque.innerHTML = '<option value="">Selecione o projeto…</option>'
+    + opcoes.map(p=>`<option>${escHtml(p)}</option>`).join('');
   selParque.disabled = lista.length===0;
   atualizarCamposSiemens();
 });
+
+/* ---------- número da equipe (0 a 6), ao lado do parque ----------
+   01/12/2026. Livre para o técnico. Quando o nome do parque termina com um
+   número de 0 a 6 ("GAMELEIRA 1", "Dolores Eq 2"), a caixinha vem com ele —
+   mas só enquanto o técnico não escolheu outro à mão. */
+const selEquipeNum=document.getElementById('equipe_num');
+function sugerirEquipeNum(){
+  const m=/(\d+)\s*$/.exec(selParque.value||'');
+  const n=(m && +m[1]<=6) ? String(+m[1]) : '';
+  if(!n) return;
+  if(!selEquipeNum.value || selEquipeNum.dataset.auto==='1'){
+    selEquipeNum.value=n; selEquipeNum.dataset.auto='1';
+  }
+}
+selParque.addEventListener('change',sugerirEquipeNum);
+selEquipeNum.addEventListener('change',()=>{ selEquipeNum.dataset.auto='0'; });
+
+/* ===================== PROJETO COM VÁRIAS EQUIPES (01/12/2026) =====================
+   Por enquanto SÓ a DOLORES. Na aba SUPERVISORES ela tem uma linha por equipe
+   ("Dolores Eq 1" .. "Dolores Eq 4", 3 técnicos cada). No RDO:
+   - o campo Projeto mostra só "DOLORES"; o número da equipe vai na caixinha,
+     que fica OBRIGATÓRIA (e tem de ser uma equipe que existe);
+   - a lista de técnicos é a soma das equipes (os 12), e qualquer um deles pode
+     ir em qualquer equipe; quem não é da Dolores não aparece;
+   - no envio o nome é RECOMPOSTO ("Dolores Eq 3"): planilha, PDF e pastas do
+     Dropbox continuam como antes, e cada equipe tem o seu RDO do dia.
+   Outros projetos: nada muda. Para agrupar outro, acrescente o nome aqui. */
+const PROJETOS_AGRUPADOS=['DOLORES'];
+var EQUIPES_MAPA;   /* { 'CLIENTE|PARQUE': [matrículas] } — var sem valor: pode chegar antes desta linha */
+function definirEquipes(m){ if(m && typeof m==='object' && !Array.isArray(m)) EQUIPES_MAPA=m; }
+function normMatJs(m){ const d=String(m==null?'':m).replace(/\D/g,''); return d.replace(/^0+/,'')||d; }
+/** Nome do projeto sem o número da equipe: "Dolores Eq 3", "DOLORES - EQ. 3", "Dolores 3" -> "DOLORES". */
+function baseProjeto(nome){
+  let s=String(nome||'').trim().toUpperCase().replace(/\s+/g,' ');
+  try{ s=s.normalize('NFD').replace(/[̀-ͯ]/g,''); }catch(_){}
+  const orig=s; let ant;
+  do{
+    ant=s;
+    s=s.replace(/\s*\d+$/,'').replace(/[\s&,\/\-.]+$/,'').replace(/(^|\s)(EQ|EQUIPE)$/,'');
+  }while(s!==ant);
+  return s||orig;
+}
+/** "DOLORES" se o parque é de um projeto agrupado; '' se não é. */
+function grupoDoParque(nome){ const b=baseProjeto(nome); return PROJETOS_AGRUPADOS.indexOf(b)>=0 ? b : ''; }
+function ehGrupo(valor){ return PROJETOS_AGRUPADOS.indexOf(String(valor||''))>=0; }
+function numeroDoParque(nome){ const m=/(\d+)\s*$/.exec(String(nome||'')); return m ? String(+m[1]) : ''; }
+/** Linhas da aba (nomes reais) que formam o projeto agrupado: "Dolores Eq 1".."Dolores Eq 4". */
+function membrosDoGrupo(cliente,grupo){
+  const l=parquesDaLista(cliente).filter(p=>grupoDoParque(p)===grupo);
+  const pr=PROJ.dados;
+  if(pr && pr.cliente===cliente && grupoDoParque(pr.parque)===grupo && l.indexOf(pr.parque)<0) l.push(pr.parque);
+  return l;
+}
+/** Nome que vai para a planilha/PDF: "DOLORES" + equipe 3 -> "Dolores Eq 3" (o nome real da aba). */
+function parqueRecomposto(cliente,valor,num){
+  if(!ehGrupo(valor)) return valor;
+  const membros=membrosDoGrupo(cliente,valor);
+  if(num==='' || num==null) return membros.length===1 ? membros[0] : valor;
+  const achou=membros.find(p=>numeroDoParque(p)===String(num));
+  if(achou) return achou;
+  return membros.length ? membros[0].replace(/\d+\s*$/,String(num)) : valor+' Eq '+num;
+}
+/** Matrículas dos técnicos do projeto agrupado (soma das equipes); null = sem regra. */
+function matsDoProjetoAtual(){
+  const cli=selCliente.value, grupo=selParque.value;
+  if(!ehGrupo(grupo)) return null;
+  const mats=[];
+  const junta=m=>{ m=normMatJs(m); if(m && mats.indexOf(m)<0) mats.push(m); };
+  let equipesDoMapa=0;
+  if(EQUIPES_MAPA) Object.keys(EQUIPES_MAPA).forEach(k=>{
+    const i=k.indexOf('|');
+    if(k.slice(0,i)===cli && grupoDoParque(k.slice(i+1))===grupo){ equipesDoMapa++; (EQUIPES_MAPA[k]||[]).forEach(junta); }
+  });
+  /* 01/12/2026: sem as equipes do projeto vindas do servidor (Apps Script antigo),
+     NÃO filtra — filtrar só pela linha de quem logou mostrava 3 nomes em vez dos 12 */
+  if(!equipesDoMapa) return null;
+  const pr=PROJ.dados;
+  if(pr && pr.cliente===cli && grupoDoParque(pr.parque)===grupo) (pr.equipe||[]).forEach(t=>junta(t.mat));
+  return mats.length ? mats : null;
+}
+/** Trocou para a DOLORES: tira da equipe (menos a 1ª linha) quem não é da Dolores. */
+function limparTecnicosForaDoProjeto(){
+  const mats=matsDoProjetoAtual();
+  if(!mats) return 0;
+  let n=0;
+  [...document.querySelectorAll('.tecnico-row')].slice(1).forEach(r=>{
+    const inp=r.querySelector('.tecnico'), mat=r.querySelector('.matricula');
+    if(inp.dataset.ok!=='1' || mats.indexOf(normMatJs(mat.value))>=0) return;
+    inp.value=''; mat.value=''; inp.dataset.ok='0'; inp.classList.remove('tec-ok');
+    n++;
+  });
+  if(n){
+    mmStatus(n+(n>1?' técnicos que não são':' técnico que não é')+' do projeto '+selParque.value
+      +(n>1?' saíram':' saiu')+' da equipe.','#B45309');
+    try{ agendarRascunho(); }catch(_){}
+  }
+  return n;
+}
+/* só a troca feita pelo técnico (rascunho e projeto mudam o valor sem disparar o evento) */
+selParque.addEventListener('change',limparTecnicosForaDoProjeto);
 
 /* ---------- Service Worker: é o que faz a página abrir sem internet ----------
    O sw.js mora na RAIZ do site e vale para o menu e para todos os apps. */
@@ -1304,7 +1436,11 @@ async function aplicarUltimoRdo(){
   }
 
   Object.keys(TRAVAS).forEach(k=>{
-    if(comProjeto && (k==='ident'||k==='equipe')) return;   /* o projeto cuida desses */
+    if(comProjeto && k==='ident') return;   /* o projeto cuida desse */
+    /* 01/12/2026: a equipe NUNCA trava. Vem preenchida do último RDO, mas os
+       técnicos (ex.: os 12 da Dolores) ficam livres para trocar entre as equipes,
+       sem precisar tocar em "Editar". */
+    if(k==='equipe') return;
     /* turbina/blade/dano obrigatórios: se algum não voltou (ex.: blade antiga com
        letra, ou RDO de antes do campo Dano), o card fica aberto para preencher */
     if(k==='local' && ['turbina','blade','dano'].some(c=>!lerMulti(c))) return;
@@ -1542,10 +1678,15 @@ function addTecnico(placeholder){
       list.innerHTML='<div class="tec-empty">Lista de técnicos não carregada.</div>';
       list.classList.add('open'); return;
     }
-    filtrados=(q? MM.lista.filter(t=>normTxt(t.nome).indexOf(q)>=0) : MM.lista).slice(0,120);
+    /* DOLORES: só os técnicos do projeto (soma das equipes); outros projetos: cadastro inteiro */
+    const matsP=matsDoProjetoAtual();
+    const baseL=matsP ? MM.lista.filter(t=>matsP.indexOf(normMatJs(t.mat))>=0) : MM.lista;
+    filtrados=(q? baseL.filter(t=>normTxt(t.nome).indexOf(q)>=0) : baseL).slice(0,120);
     const usados=nomesJaEscolhidos(inp);
     if(!filtrados.length){
-      list.innerHTML='<div class="tec-empty">Nenhum técnico com esse nome no cadastro.</div>';
+      list.innerHTML = matsP
+        ? '<div class="tec-empty">Nenhum técnico '+(q?'com esse nome ':'')+'no projeto '+escHtml(selParque.value)+'. Se falta alguém, avise o supervisor.</div>'
+        : '<div class="tec-empty">Nenhum técnico com esse nome no cadastro.</div>';
     }else{
       const atual=normTxt(inp.value);
       list.innerHTML=filtrados.map((t,i)=>{
@@ -2249,6 +2390,10 @@ function aplicarRascunho(d){
       selCliente.dispatchEvent(new Event('change'));
       if(d.parque && [...selParque.options].some(o=>o.value===d.parque)) selParque.value=d.parque;
     }
+    /* número da equipe escolhido no rascunho (0 a 6) */
+    if(d.equipe_num!=null && /^[0-6]$/.test(String(d.equipe_num))){
+      selEquipeNum.value=String(d.equipe_num); selEquipeNum.dataset.auto='0';
+    }
     /* os campos SIEMENS são limpos pelo change: repõe depois */
     if(ehSiemens()){
       ['parada','marcha','fibraon','fibraoff'].forEach(id=>{
@@ -2369,6 +2514,9 @@ function coletar(){
     hora_fim:document.getElementById('hora_fim').value,
     cliente:selCliente.value,
     parque:selParque.value,
+    equipe_num:document.getElementById('equipe_num').value,
+    /* nome que vai para a planilha/PDF: "DOLORES" + equipe 3 -> "Dolores Eq 3" */
+    parque_rdo:parqueRecomposto(selCliente.value,selParque.value,document.getElementById('equipe_num').value),
     tecnicos, email:document.getElementById('email').value,
     local:chips('local')[0]||'',
     turbina:lerMulti('turbina'),
@@ -2421,7 +2569,7 @@ function montarPDF(d){
     ${H}Identificação</h3>
     <table style="width:100%;border-collapse:collapse;table-layout:fixed;">
       ${linha2('Data do expediente',brData(d.data_exp),'Horário',(d.hora_ini||'—')+' às '+(d.hora_fim||'—'))}
-      ${linha2('Cliente',d.cliente,'Parque',d.parque)}
+      ${linha2('Cliente',d.cliente,'Parque',(d.parque_rdo||d.parque)+(!ehGrupo(d.parque)&&d.equipe_num!=null&&d.equipe_num!==''?' — Equipe '+d.equipe_num:''))}
       ${linha('Equipe',d.tecnicos.map(t=>t.mat?`${t.nome} (${t.mat})`:t.nome).join('<br>'))}
       ${linha('E-mail responsável',d.email)}
     </table>
@@ -2515,7 +2663,7 @@ function mostrarSucesso(d,resp,pendente){
           Sem internet agora. O relatório está guardado com as fotos e a assinatura
           e <b>sobe sozinho</b> quando a conexão voltar — pode fechar o app.</p>
         <div style="text-align:left;background:var(--azul-fundo);border-radius:12px;padding:16px;border:1px solid var(--azul-borda);">
-          <div style="margin-bottom:12px;"><span style="color:var(--muted);font-size:12px;">Parque</span><br><b style="color:var(--azul-escuro);">${escHtml(d.parque||'')}</b></div>
+          <div style="margin-bottom:12px;"><span style="color:var(--muted);font-size:12px;">Parque</span><br><b style="color:var(--azul-escuro);">${escHtml(d.parque_rdo||d.parque||'')}</b></div>
           <div style="margin-bottom:12px;"><span style="color:var(--muted);font-size:12px;">Data do expediente</span><br><b style="color:var(--azul-escuro);">${escHtml(d.data_exp||'—')}</b></div>
           <div><span style="color:var(--muted);font-size:12px;">Líder da equipe</span><br><b style="color:var(--azul-escuro);">${escHtml(d.tecnicos[0]?d.tecnicos[0].nome:'—')}</b></div>
         </div>
@@ -2533,7 +2681,7 @@ function mostrarSucesso(d,resp,pendente){
         <h1 style="color:var(--azul-escuro);font-size:22px;margin:0 0 8px;">RDO submetido com sucesso!</h1>
         <p style="color:var(--muted);font-size:15px;margin:0 0 24px;">Obrigado pelo envio. Seu relatório foi registrado e salvo no sistema.</p>
         <div style="text-align:left;background:var(--azul-fundo);border-radius:12px;padding:16px;border:1px solid var(--azul-borda);">
-          <div style="margin-bottom:12px;"><span style="color:var(--muted);font-size:12px;">Parque</span><br><b style="color:var(--azul-escuro);">${escHtml(d.parque||'')}</b></div>
+          <div style="margin-bottom:12px;"><span style="color:var(--muted);font-size:12px;">Parque</span><br><b style="color:var(--azul-escuro);">${escHtml(d.parque_rdo||d.parque||'')}</b></div>
           <div style="margin-bottom:12px;"><span style="color:var(--muted);font-size:12px;">Líder da equipe</span><br><b style="color:var(--azul-escuro);">${d.tecnicos[0]?(d.tecnicos[0].mat?`${d.tecnicos[0].nome} — ${d.tecnicos[0].mat}`:d.tecnicos[0].nome):'—'}</b></div>
           <div><span style="color:var(--muted);font-size:12px;">Preenchido em</span><br><b style="color:var(--azul-escuro);">${d.registrado||'—'}</b></div>
         </div>
@@ -2551,7 +2699,7 @@ btnEnviar.onclick=async ()=>{
   if(!d.hora_ini) erros.push('Hora início do expediente');
   if(!d.hora_fim) erros.push('Hora fim do expediente');
   if(!d.cliente) erros.push('Cliente');
-  if(!d.parque) erros.push('Parque');
+  if(!d.parque) erros.push('Projeto');
   if(d.tecnicos.length<2) erros.push('Nome de pelo menos 2 técnicos');
   if(!MM.carregado){
     erros.push('Lista de técnicos não carregada — conecte à internet e recarregue a página');
@@ -2565,6 +2713,22 @@ btnEnviar.onclick=async ()=>{
       vistos[k]=1;
     });
     repetidos.forEach(n=>erros.push('Técnico "'+n+'" aparece mais de uma vez'));
+    /* DOLORES: só técnicos do projeto (a 1ª linha é quem está logado) */
+    const matsProj=matsDoProjetoAtual();
+    if(matsProj){
+      d.tecnicos.slice(1).filter(t=>t.ok && t.mat && matsProj.indexOf(normMatJs(t.mat))<0).forEach(t=>
+        erros.push('Técnico "'+t.nome+'" não é do projeto '+d.parque));
+    }
+  }
+  /* projeto com várias equipes: a caixinha Equipe é obrigatória e tem de existir */
+  if(d.parque && ehGrupo(d.parque)){
+    const membros=membrosDoGrupo(d.cliente,d.parque);
+    const nums=membros.map(numeroDoParque).filter(Boolean);
+    if(membros.length>1 && (d.equipe_num==='' || d.equipe_num==null)){
+      erros.push('Equipe — escolha o número na caixinha ao lado do projeto ('+nums.join(', ')+')');
+    }else if(d.equipe_num!=='' && d.equipe_num!=null && nums.length && nums.indexOf(String(d.equipe_num))<0){
+      erros.push('Equipe '+d.equipe_num+' não existe no projeto '+d.parque+' (equipes: '+nums.join(', ')+')');
+    }
   }
   if(!d.email) erros.push('E-mail do técnico');
   if(!d.local) erros.push('Local de atividade');
@@ -2579,7 +2743,7 @@ btnEnviar.onclick=async ()=>{
     if(!d.marcha) erros.push('WTG posto em marcha');
     /* Fibra-on e Fibra-off são opcionais */
   }
-  if(!IN.ok) erros.push('Listas de cliente/parque/atividades não carregadas — conecte à internet e recarregue a página');
+  if(!IN.ok) erros.push('Listas de cliente/projeto/atividades não carregadas — conecte à internet e recarregue a página');
   if(!d.tipo_reparo) erros.push('Tipo de reparo');
   if(d.resumo.length===0) erros.push('Atividade realizada');
   if(d.avanco===''||d.avanco==null){
@@ -2674,7 +2838,7 @@ btnEnviar.onclick=async ()=>{
     const payload={
       registrado:d.registrado, data_exp:d.data_exp, hora_ini:d.hora_ini, hora_fim:d.hora_fim,
       token:(SESSAO&&SESSAO.token)||'',
-      cliente:d.cliente, parque:d.parque, tecnicos:d.tecnicos.map(t=>({nome:t.nome, mat:t.mat})), email:d.email,
+      cliente:d.cliente, parque:(d.parque_rdo||d.parque), equipe_num:d.equipe_num, tecnicos:d.tecnicos.map(t=>({nome:t.nome, mat:t.mat})), email:d.email,
       local:d.local, turbina:d.turbina, blade:d.blade, dano:d.dano, parada:d.parada, marcha:d.marcha,
       fibraon:d.fibraon, fibraoff:d.fibraoff, resumo:d.resumo, avanco:d.avanco, proxima:d.proxima,
       tipo_reparo:d.tipo_reparo, finalizado:d.finalizado,
@@ -2715,6 +2879,14 @@ btnEnviar.onclick=async ()=>{
     if(r && r.ok===false && r.retentar){
       alert('O servidor esta ocupado com outro envio deste mesmo RDO.\n\n'
         +'O rascunho ficou salvo. Espere 1 minuto e toque em ENVIAR de novo.');
+      btnEnviar.disabled=false;
+      btnEnviar.textContent=labelOriginal;
+      return;
+    }
+    /* técnico que já está em outro RDO do mesmo dia: o técnico mesmo corrige */
+    if(r && r.ok===false && r.conflito){
+      alert('RDO NÃO enviado.\n\n'+(r.erro||'Técnico já está em outro RDO deste dia.')
+        +'\n\nO rascunho ficou salvo: ajuste a equipe e toque em ENVIAR de novo.');
       btnEnviar.disabled=false;
       btnEnviar.textContent=labelOriginal;
       return;

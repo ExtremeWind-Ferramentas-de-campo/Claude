@@ -93,6 +93,14 @@ function doPost(e) {
     /* --- Meus Dados: Meus Equipamentos (valida o token lá dentro) --- */
     if (dados.acao === 'meusEquipamentos') return resposta(meusEquipamentos(dados));
     if (dados.acao === 'relatorioDevolucao') return resposta(relatorioDevolucao(dados));
+    /* --- Meus Equipamentos: requisições para assinar com selfie (AssinaturaRequisicoes.gs) --- */
+    if (dados.acao === 'minhasRequisicoes') return resposta(minhasRequisicoes(dados));
+    if (dados.acao === 'assinarRequisicao') return resposta(assinarRequisicao(dados));
+    if (dados.acao === 'pdfAssinado') return resposta(pdfAssinado(dados));
+
+    /* --- Meus Dados: Contracheque-Operacional (Contracheque.gs; valida o token lá dentro) --- */
+    if (dados.acao === 'contracheque') return resposta(contracheque(dados));
+    if (dados.acao === 'contrachequeLink') return resposta(contrachequeLink(dados));
 
     /* --- Meus Dados: Disponibilidade (Disponibilidade.gs; valida o token lá dentro) --- */
     if (dados.acao === 'disponibilidade') return resposta(disponibilidade(dados));
@@ -103,6 +111,7 @@ function doPost(e) {
     if (dados.acao === 'checklistFeito') return resposta(checklistFeito(dados));
 
     /* --- Checklist Frotas: Abastecimento (valida o token lá dentro) --- */
+    if (dados.acao === 'acessoAbastecimento') return resposta(acessoAbastecimento(dados));
     if (dados.acao === 'frotaPorPlaca') return resposta(frotaPorPlaca(dados));
     if (dados.acao === 'abastecimento') return resposta(registrarAbastecimento(dados));
 
@@ -159,6 +168,13 @@ function doGet(e) {
     return saida(rd, p.callback);
   }
 
+  if (p.acao === 'contracheque' || p.acao === 'contrachequeLink') {
+    var rcc;
+    try { rcc = (p.acao === 'contracheque' ? contracheque : contrachequeLink)({ token: p.token }); }
+    catch (e12) { rcc = { ok: false, erro: String(e12) }; }
+    return saida(rcc, p.callback);
+  }
+
   /* plano B da Disponibilidade: o mapa de semanas cabe na URL (~400 caracteres) */
   if (p.acao === 'disponibilidade') {
     var rdi;
@@ -205,6 +221,13 @@ function doGet(e) {
 
   /* plano B da busca por placa (o envio do abastecimento não tem plano B:
      4 fotos + PDF não cabem numa URL) */
+  if (p.acao === 'acessoAbastecimento') {
+    var rac;
+    try { rac = acessoAbastecimento({ token: p.token }); }
+    catch (e8) { rac = { ok: false, erro: String(e8) }; }
+    return saida(rac, p.callback);
+  }
+
   if (p.acao === 'frotaPorPlaca') {
     var rfp;
     try { rfp = frotaPorPlaca({ token: p.token, placa: p.placa }); }
@@ -725,11 +748,12 @@ function testarDataNascimento() {
  * Uma linha por projeto em andamento. Quem preenche é OUTRO sistema — aqui só
  * se lê. Colunas achadas pelo CABEÇALHO da linha 1 (a ordem pode mudar):
  *   SUPERVISOR | CLIENTE | PARQUE | TIPO DE REPARO | MATRICULA | TURBINA |
- *   BLADE | INÍCIO | PREVISÃO DE TÉRMINO
+ *   BLADE | INÍCIO | PREVISÃO DE TÉRMINO | DATA DE FINAL | SITUAÇÃO
  * MATRICULA: várias numa célula, separadas por vírgula ("292, 189, 296").
  *
  * Qual projeto vale para uma matrícula:
- *   - só os que estão em andamento HOJE (início <= hoje <= término);
+ *   - SITUAÇÃO preenchida: só "Em andamento" (as datas não contam);
+ *   - SITUAÇÃO vazia: só os que estão em andamento HOJE (início <= hoje <= término);
  *   - término ilegível, antes do início ou fora de 2000..2100 (ex.: digitado
  *     1926) é ignorado — o projeto continua valendo;
  *   - matrícula em dois projetos em andamento: vale o de INÍCIO mais recente,
@@ -739,8 +763,11 @@ function testarDataNascimento() {
  * Usado pelo RDO (RDO.gs) e pelo Report EHS (ReportEHS.gs).
  */
 var SUP_ABA_PADRAO = 'SUPERVISORES';
-var SUP_CACHE_KEY = 'SUP_V1';
-var SUP_CACHE_SEG = 600;   /* 10 min, igual ao Banco de inputs */
+var SUP_CACHE_KEY = 'SUP_V2';   /* V2: + situacao */
+/* 1 min (era 10): a equipe do projeto muda sozinha pela Reunião Diária
+   (SyncReuniaoDiaria.gs do portal, a cada 10 min) e o técnico precisa ver a
+   equipe nova ao abrir o RDO. Ler a aba SUPERVISORES é leve (poucas linhas). */
+var SUP_CACHE_SEG = 60;
 
 /** Todas as linhas da aba, já normalizadas. Cache de 10 min. */
 function lerProjetos() {
@@ -773,6 +800,7 @@ function lerProjetos() {
   var iBlade = col(function (t) { return t.indexOf('blade') === 0; });
   var iIni = col(function (t) { return t.indexOf('inicio') === 0; });
   var iFim = col(function (t) { return t.indexOf('termino') >= 0 || t.indexOf('previsao') === 0; });
+  var iSit = col(function (t) { return t.indexOf('situacao') === 0 || t === 'status'; });
   if (iCli < 0 || iPq < 0 || iMat < 0) {
     throw new Error('Aba "' + sh.getName() + '": a linha 1 precisa ter os cabeçalhos CLIENTE, PARQUE e MATRICULA.');
   }
@@ -798,6 +826,7 @@ function lerProjetos() {
       blade: cel(r, iBlade),
       inicio: iIni >= 0 ? dataProjeto(v[r][iIni], tz, mesPrimeiro) : '',
       termino: iFim >= 0 ? dataProjeto(v[r][iFim], tz, mesPrimeiro) : '',
+      situacao: cel(r, iSit),
       mats: mats
     });
   }
@@ -831,8 +860,12 @@ function hojeIso() {
   return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
 }
 
-/** Projeto em andamento hoje? (ver regras no cabeçalho do bloco) */
+/** Projeto em andamento hoje? (ver regras no cabeçalho do bloco)
+ *  A coluna SITUAÇÃO manda: preenchida, só vale "Em andamento" (as datas não
+ *  contam). Vazia (ou aba sem a coluna), vale a regra antiga das datas. */
 function projetoAtivo(p, hoje) {
+  var sit = chaveNome(p.situacao || '');
+  if (sit) return sit.indexOf('andamento') >= 0;
   if (p.inicio && p.inicio > hoje) return false;
   var fimValido = p.termino && (!p.inicio || p.termino >= p.inicio);
   if (fimValido && p.termino < hoje) return false;
@@ -857,11 +890,21 @@ function projetoDaMatricula(mat, hoje) {
   var p = ativos[0];
 
   var nomes = {};
-  try {
+  function encherNomes() {
+    nomes = {};
     lerMiniMasterCompleto().forEach(function (t) {
       var k = normMat(t.mat);
       if (k && !nomes[k]) nomes[k] = t.nome;
     });
+  }
+  try {
+    encherNomes();
+    /* Matrícula da equipe sem nome: a mini master guardada (6 h) pode ser de
+       antes de o técnico ser cadastrado. Relê uma vez, sem cache. */
+    if (p.mats.some(function (m) { return !nomes[m]; })) {
+      try { CacheService.getScriptCache().remove(MM_CACHE_KEY); } catch (e1) {}
+      encherNomes();
+    }
   } catch (e) { /* sem mini master: equipe vai sem nome */ }
 
   return {
@@ -873,23 +916,29 @@ function projetoDaMatricula(mat, hoje) {
   };
 }
 
-/** Listas para o formulário manual (técnico sem projeto): só projetos em andamento. */
+/** Listas para o formulário manual (técnico sem projeto): só projetos em andamento.
+ *  01/12/2026: equipes = { 'CLIENTE|PARQUE': [matrículas] }, com o nome do parque
+ *  exatamente como está na aba (ex.: 'NORDEX|Dolores Eq 3'). O RDO junta as
+ *  equipes da DOLORES num projeto só (rdo/index.html, PROJETOS_AGRUPADOS). */
 function resumoProjetos(lista) {
   var hoje = hojeIso();
-  var clientes = [], parques = {}, supervisores = [], vc = {}, vs = {};
+  var clientes = [], parques = {}, supervisores = [], equipes = {}, vc = {}, vs = {};
   (lista || []).forEach(function (p) {
     if (!projetoAtivo(p, hoje)) return;
     if (p.cliente && !vc[p.cliente]) { vc[p.cliente] = 1; clientes.push(p.cliente); }
     if (p.cliente) {
       if (!parques[p.cliente]) parques[p.cliente] = [];
       if (parques[p.cliente].indexOf(p.parque) < 0) parques[p.cliente].push(p.parque);
+      var k = p.cliente + '|' + p.parque;
+      if (!equipes[k]) equipes[k] = [];
+      (p.mats || []).forEach(function (m) { if (equipes[k].indexOf(m) < 0) equipes[k].push(m); });
     }
     if (p.supervisor && !vs[p.supervisor]) { vs[p.supervisor] = 1; supervisores.push(p.supervisor); }
   });
   var ord = function (a, b) { return a.localeCompare(b, 'pt-BR'); };
   clientes.sort(ord); supervisores.sort(ord);
   Object.keys(parques).forEach(function (c) { parques[c].sort(ord); });
-  return { clientes: clientes, parques: parques, supervisores: supervisores };
+  return { clientes: clientes, parques: parques, supervisores: supervisores, equipes: equipes };
 }
 
 /** Ação 'projeto': projeto de quem está logado + listas do modo manual. */
@@ -1054,16 +1103,34 @@ function idxCabecalho(sh, nome) {
 function apagarLinhasPorId(sh, ids) {
   if (!sh || !ids || !ids.length || sh.getLastRow() < 2) return 0;
   var mapa = {};
-  ids.forEach(function (i) { mapa[String(i)] = true; });
+  ids.forEach(function (i) { mapa[String(i).trim()] = true; });
 
   var v = sh.getRange(1, 1, sh.getLastRow(), 1).getValues();
   var linhas = [];
   for (var r = 1; r < v.length; r++) {
-    if (mapa[String(v[r][0])]) linhas.push(r + 1);
+    if (mapa[String(v[r][0]).trim()]) linhas.push(r + 1);
   }
+  /* de baixo para cima e em blocos: as linhas de um RDO ficam juntas, então
+     12 atividades viram 1 chamada em vez de 12 (menos chance de estourar o
+     tempo e deixar metade do RDO antigo para trás) */
   linhas.sort(function (a, b) { return b - a; });
-  linhas.forEach(function (n) { sh.deleteRow(n); });
+  for (var i = 0; i < linhas.length; ) {
+    var fim = linhas[i], ini = fim;
+    while (i + 1 < linhas.length && linhas[i + 1] === ini - 1) { ini--; i++; }
+    sh.deleteRows(ini, fim - ini + 1);
+    i++;
+  }
   return linhas.length;
+}
+
+/** Índice (0-based) do cabeçalho, ignorando acento, caixa e espaços. -1 se não achar. */
+function idxCabFlex(sh, nome) {
+  var cab = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0];
+  var alvo = chaveAba(nome).replace(/[\s_]+/g, '');
+  for (var i = 0; i < cab.length; i++) {
+    if (chaveAba(cab[i]).replace(/[\s_]+/g, '') === alvo) return i;
+  }
+  return -1;
 }
 
 function dataBr(iso) {
@@ -1855,22 +1922,31 @@ function testarChecklistEquipe() {
 /* =====================================================================
  * MEUS DADOS — MEUS EQUIPAMENTOS
  * ---------------------------------------------------------------------
- * Fonte: "CONTROLE DE EQUIPAMENTOS - EXTREME.xlsm", no Dropbox do
- * almoxarifado. O almoxarifado continua editando o Excel normalmente;
- * este backend só LÊ o arquivo.
+ * Fonte (desde 19/11/2026): o backup JSON MAIS RECENTE do app
+ *   "Movimentação de Equipamentos", na pasta
+ *   02 - EXTREME WIND/3 - SUPRIMENTOS/01 - ALMOXARIFADO/05 - BD/BACKUP APP EQUIPAMENTOS
+ *   (arquivos backup_app_equipamentos_AAAA-MM-DD_HHMM.json).
+ *   A planilha "CONTROLE DE EQUIPAMENTOS - EXTREME ATUAL.xlsm" NÃO é mais lida.
+ *
+ * Como o JSON vira a lista de cada técnico:
+ *   o backup traz os lotes de movimentação (entregar, devolver, repassar,
+ *   status, edicao, serie, entrada, desfazer). Os lotes são aplicados em
+ *   ordem de data; o estado final de cada item (chave) é o "depois" do
+ *   último lote que mexeu nele. "entrada" cria itens; "desfazer" com
+ *   "remover" apaga a entrada desfeita (os demais desfazer já trazem o
+ *   antes/depois invertido). Só entra quem tem responsável e status fora de
+ *   Disponível/Descarte/Extraviado/Quarentena.
  *
  * Como fica "em tempo real":
- *   um gatilho de tempo roda eqGatilho() a cada 10 min. Ele pergunta ao
- *   Dropbox a revisão do arquivo; se mudou, baixa, lê a aba BASE DE DADOS
- *   direto do XML do .xlsm (sem converter para Google Sheets, sem macros)
- *   e monta um índice por matrícula no cache. A tela do técnico lê só o
- *   índice, então a resposta é rápida.
- *   Atraso real = salvar no Excel + sincronizar o Dropbox + até 10 min.
+ *   um gatilho roda eqGatilho() a cada 10 min. Ele lista a pasta, pega o
+ *   JSON mais novo; se ele (ou a revisão) mudou, baixa e remonta o índice
+ *   por matrícula no cache. A tela do técnico lê só o índice.
+ *   Atraso real = gerar o backup + sincronizar o Dropbox + até 10 min.
  *
  * Proteção contra item de uma pessoa aparecer para outra:
- *   o item só entra no índice da matrícula da coluna "MATRÍCULA RESPONSÁVEL"
- *   se o nome da coluna RESPONSÁVEL bater com o nome dessa matrícula na
- *   mini master. Se não bater, o item NÃO aparece e vai para o relatório de
+ *   o JSON só tem o NOME do responsável. A matrícula é achada na mini master
+ *   pelo nome completo (sem acento/caixa); se não achar, ou se o nome casar
+ *   com mais de um técnico, o item NÃO aparece e vai para o relatório de
  *   divergências (relatorioDivergenciasEquipamentos).
  *
  * Aba Meus Equipamentos: ID, descrição, qtd (somada), localização, data de saída.
@@ -1884,8 +1960,7 @@ function testarChecklistEquipe() {
  * Não sai: Disponível/Descarte e matrícula 0 (EM SEPARAÇÃO, ADM etc.).
  *
  * Propriedades do Script (todas opcionais):
- *   EQUIP_ARQUIVO               caminho ou id do Dropbox (padrão: o id abaixo)
- *   EQUIP_ABA                   padrão "BASE DE DADOS"
+ *   EQUIP_BACKUP_PASTA          pasta dos backups JSON (padrão: o id abaixo)
  *   EQUIP_EXTRAVIO_ARQUIVO      caminho ou id da lista de extravio (padrão: o id abaixo)
  *   EQUIP_EXTRAVIO_ABA          padrão "Inventário"
  *   EQUIP_DEVOLUCAO_PASTA       pasta dos PDFs de devolução (padrão: o id abaixo)
@@ -1898,9 +1973,12 @@ function testarChecklistEquipe() {
  *   instalarGatilhoEquipamentos()         cria o gatilho de 10 min (1 vez só)
  * ===================================================================== */
 
-var EQ_ARQUIVO_PADRAO = 'id:zJii0PvESPAAAAAAAAmXCg';
+/* Pasta "05 - BD/BACKUP APP EQUIPAMENTOS" (o id sobrevive a renomear/mover a pasta).
+   Até 18/11/2026 a fonte era a planilha .xlsm (id:zJii0PvESPAAAAAAAApDLg). */
+var EQ_BACKUP_PASTA_PADRAO = 'id:zJii0PvESPAAAAAAAAqxpQ';
 
-var EQ_ABA_PADRAO = 'BASE DE DADOS';
+/* o nome traz data e hora, então a ordem alfabética = ordem cronológica */
+var EQ_BACKUP_NOME = /^backup_app_equipamentos_\d{4}-\d{2}-\d{2}_\d{4}\.json$/i;
 
 var EQ_CACHE_SEG = 21600;          /* 6 h (máximo do CacheService) */
 
@@ -1912,7 +1990,7 @@ var EQ_STATUS_FORA = { 'DISPONIVEL': 1, 'DESCARTE': 1 };
    Avariados vem da LISTA DE EXTRAVIO E DESCONTOS (abaixo). */
 var EQ_STATUS_EXTRAVIO = { 'EXTRAVIADO': 1, 'QUARENTENA': 1 };
 
-var EQ_PFX = 'EQ4_';               /* troca de formato do cache = prefixo novo */
+var EQ_PFX = 'EQ5_';               /* troca de formato/fonte do cache = prefixo novo */
 
 /* ---- LISTA DE EXTRAVIO E DESCONTOS Equipamentos.xlsx (pasta 12 - Slides) ---- */
 var EQ_EXT_ARQUIVO_PADRAO = 'id:zJii0PvESPAAAAAAAAjUiw';
@@ -1924,7 +2002,7 @@ var EQ_EXT_COLUNAS = {
   valor:      ['R$ VALOR', 'VALOR (R$)', 'VALOR'],
   resp:       ['RESPONSAVEL', 'TECNICO'],
   projeto:    ['PROJETO/PARQUE', 'PROJETO / PARQUE', 'PROJETO', 'PARQUE'],
-  descontado: ['DESCONTO', 'DESCONTADO'],
+  descontado: ['DESCONTO', 'DESCONTADO', 'SEGUIDO PARA DESCONTO'],   /* renomeada em 11/2026 */
   mes:        ['MES'],
   mat:        ['MATRICULA', 'MATRICULAS', 'MATRICULA RESPONSAVEL'],   /* opcional */
   obs:        ['OCORRENCIA', 'OBSERVACAO', 'OBSERVACOES'],           /* opcional: senão usa o comentário da célula */
@@ -2041,8 +2119,8 @@ function instalarGatilhoEquipamentos() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getHandlerFunction() === 'eqGatilho') ScriptApp.deleteTrigger(t);
   });
-  ScriptApp.newTrigger('eqGatilho').timeBased().everyMinutes(10).create();
-  Logger.log('Gatilho criado: eqGatilho a cada 10 minutos.');
+  ScriptApp.newTrigger('eqGatilho').timeBased().everyMinutes(5).create();
+  Logger.log('Gatilho criado: eqGatilho a cada 5 minutos.');
 }
 
 /* ---------- sincronização ---------- */
@@ -2060,9 +2138,12 @@ function eqSincronizar(forcar) {
 
   try {
     var token = getDropboxToken(props);
-    var arqBase = props.getProperty('EQUIP_ARQUIVO') || EQ_ARQUIVO_PADRAO;
+    var pastaBackup = props.getProperty('EQUIP_BACKUP_PASTA') || EQ_BACKUP_PASTA_PADRAO;
     var arqExt = props.getProperty('EQUIP_EXTRAVIO_ARQUIVO') || EQ_EXT_ARQUIVO_PADRAO;
-    var meta = eqDbxMetadata(token, arqBase, props);
+    var meta = eqBackupMaisRecente(token, pastaBackup, props);
+    /* base completa do app (itens da planilha + app), ver AssinaturaRequisicoes.gs */
+    var metaBase = null;
+    try { metaBase = eqBaseMaisRecente(token, pastaBackup, props); } catch (eB) { Logger.log('base_equipamentos: ' + eB); }
     var metaExt = null, erroExt = '';
     try { metaExt = eqDbxMetadata(token, arqExt, props); } catch (eM) { erroExt = String(eM); }
     var arqDev = props.getProperty('EQUIP_DEVOLUCAO_PASTA') || EQ_DEV_PASTA_PADRAO;
@@ -2070,7 +2151,7 @@ function eqSincronizar(forcar) {
     try { pdfs = eqDbxListarPasta(token, arqDev, props); } catch (eD) { erroDev = String(eD); }
     var assinaturaDev = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5,
       pdfs.map(function (f) { return f.id + ':' + f.rev + ':' + f.name; }).sort().join('|'))).slice(0, 12);
-    var rev = meta.rev + '|' + (metaExt ? metaExt.rev : 'sem-lista') + '|' + assinaturaDev;
+    var rev = meta.id + ':' + meta.rev + '|' + (metaExt ? metaExt.rev : 'sem-lista') + '|' + assinaturaDev + '|' + (metaBase ? metaBase.carimbo : 'sem-base');
 
     var genAtual = cache.get(EQ_PFX + 'GEN');
     if (!forcar && genAtual && cache.get(EQ_PFX + 'REV') === rev) {
@@ -2079,10 +2160,15 @@ function eqSincronizar(forcar) {
 
     var mini = lerMiniMasterCompleto();
 
-    var blob = eqDbxBaixar(token, arqBase, props);
-    var aba = props.getProperty('EQUIP_ABA') || EQ_ABA_PADRAO;
-    var lido = eqLerAba(Utilities.unzip(blob.setContentType('application/zip')), aba);
+    var backup = JSON.parse(eqDbxBaixar(token, meta.id, props).getDataAsString('UTF-8'));
+    var fonteEq = backup;
+    if (metaBase) {
+      try { fonteEq = eqBaseComoBackup(token, metaBase, props, backup); }
+      catch (eB2) { Logger.log('base_equipamentos (usando só os lançamentos): ' + eB2); fonteEq = backup; }
+    }
+    var lido = eqLinhasDoBackup(fonteEq, mini);
     var idx = eqMontarIndice(lido.linhas, mini);
+    idx.divergencias = lido.divergencias.concat(idx.divergencias);
 
     /* a lista de extravio falhar não derruba a aba de equipamentos */
     var ext = { porMat: {}, divergencias: [], total: 0 }, lidoExt = null;
@@ -2114,7 +2200,7 @@ function eqSincronizar(forcar) {
       });
     });
     lote[EQ_PFX + gen + '_META'] = JSON.stringify({
-      atualizadoEm: eqFmtDataHora(meta.server_modified),
+      atualizadoEm: eqFmtDataHora(backup.gerado_em || meta.server_modified),
       extravioAtualizadoEm: metaExt ? eqFmtDataHora(metaExt.server_modified) : '',
       lidoEm: eqFmtDataHora(new Date().toISOString()),
       rev: rev
@@ -2126,7 +2212,9 @@ function eqSincronizar(forcar) {
 
     var resumo = {
       ok: true, mudou: true, rev: rev,
-      base: { linhasLidas: lido.linhas.length, cabecalhoNaLinha: lido.linhaCabecalho, colunas: lido.colunas,
+      base: { arquivo: meta.name, geradoEm: backup.gerado_em || '', lotes: lido.lotes,
+              baseDoApp: fonteEq.base ? metaBase.carimbo + ' + ' + fonteEq.lotesDepois + ' lançamento(s) depois' : 'não (só lançamentos)',
+              itensNoEstadoFinal: lido.itensNoEstado, comResponsavel: lido.linhas.length,
               tecnicos: Object.keys(idx.porMat).length, itensNoApp: idx.totalItens,
               divergencias: idx.divergencias.length, ignorados: idx.ignorados },
       listaExtravio: lidoExt
@@ -2230,6 +2318,115 @@ function eqDbxListarPasta(token, pasta, props) {
       { cursor: r.cursor }).getContentText());
   }
   return out;
+}
+
+/* ---------- backup JSON do app Movimentação de Equipamentos ---------- */
+
+/* Metadados do backup_app_equipamentos_*.json mais novo da pasta. */
+function eqBackupMaisRecente(token, pasta, props) {
+  var arqs = eqDbxListarPasta(token, pasta, props).filter(function (f) {
+    return EQ_BACKUP_NOME.test(String(f.name || ''));
+  });
+  if (!arqs.length) throw new Error('Nenhum backup_app_equipamentos_*.json na pasta ' + pasta + '.');
+  arqs.sort(function (a, b) {
+    return String(b.name).toLowerCase().localeCompare(String(a.name).toLowerCase()) ||
+           String(b.server_modified).localeCompare(String(a.server_modified));
+  });
+  return arqs[0];
+}
+
+/* Parte pura: aplica os lotes em ordem e devolve o estado final por chave. */
+function eqEstadoDosLotes(lotes) {
+  var ord = (lotes || []).map(function (l, i) { return { d: l.data || {}, i: i }; });
+  ord.sort(function (a, b) {
+    var x = String(a.d.at || ''), y = String(b.d.at || '');
+    return x < y ? -1 : x > y ? 1 : a.i - b.i;
+  });
+  var estado = {};
+  var CAMPOS = ['data_saida', 'localizacao', 'responsavel', 'status', 'requisicao', 'serie'];
+
+  ord.forEach(function (o) {
+    var d = o.d;
+    (d.novos || []).forEach(function (n) {
+      if (!n || !n.k) return;
+      estado[n.k] = {
+        id: n.id != null ? String(n.id) : '', descricao: n.descricao || '',
+        qtd: typeof n.estoque === 'number' ? n.estoque : 1,
+        data_saida: n.data_saida || null, localizacao: n.localizacao || '',
+        responsavel: n.responsavel || null, status: n.status || '',
+        requisicao: n.requisicao || null, serie: n.serie || null
+      };
+    });
+    (d.remover || []).forEach(function (k) { delete estado[k]; });
+    (d.itens || []).forEach(function (it) {
+      if (!it || it.chave == null) return;
+      var k = String(it.chave);
+      var s = estado[k] || { qtd: 1 };
+      if (it.id != null) s.id = String(it.id);
+      if (it.descricao) s.descricao = it.descricao;
+      var dep = it.depois || {};
+      CAMPOS.forEach(function (c) { if (Object.prototype.hasOwnProperty.call(dep, c)) s[c] = dep[c]; });
+      estado[k] = s;
+    });
+  });
+  return estado;
+}
+
+/* Estado final -> linhas no formato que eqMontarIndice espera (com matrícula
+   achada pelo nome na mini master). Nome sem par seguro vira divergência. */
+function eqLinhasDoBackup(backup, miniMaster) {
+  var lotes = (backup && backup.colecoes && backup.colecoes.lotes) || [];
+  var estado = eqEstadoDosLotes(lotes);
+
+  var porNome = {}, cad = [], nomePorMat = {};
+  miniMaster.forEach(function (t) {
+    var n = eqNorm(t.nome), m = normMat(t.mat);
+    if (!n || !m) return;
+    (porNome[n] = porNome[n] || []).push(m);
+    cad.push({ mat: m, nome: t.nome });
+    nomePorMat[m] = t.nome;
+  });
+  function acharMat(nome) {
+    /* "Fulano de Tal - mat 413": a matrícula manda, mas o nome tem que bater */
+    var cm = /^(.*?)[\s\-–(]*\bmat(?:r[ií]cula)?\.?\s*:?\s*(\d+)\s*\)?\s*$/i.exec(String(nome));
+    if (cm) {
+      var mm = normMat(cm[2]);
+      if (!nomePorMat[mm]) return { erro: 'matrícula ' + mm + ' não existe na mini master' };
+      if (!eqNomeBate(cm[1], nomePorMat[mm])) return { erro: 'nome não bate com a matrícula ' + mm + ' (cadastro: ' + nomePorMat[mm] + ')' };
+      return { mat: mm, nome: cm[1].trim() };
+    }
+    var n = eqNorm(nome);
+    var exatos = (porNome[n] || []).filter(function (m, i, a) { return a.indexOf(m) === i; });
+    if (exatos.length === 1) return { mat: exatos[0] };
+    if (exatos.length > 1) return { erro: 'nome repetido na mini master: ' + exatos.join(', ') };
+    var c = cad.filter(function (t) { return eqNomeBate(nome, t.nome); });
+    if (c.length === 1) return { mat: c[0].mat };
+    if (!c.length) return { erro: 'nome não encontrado na mini master' };
+    return { erro: 'nome ambíguo: ' + c.slice(0, 4).map(function (t) { return t.mat + ' ' + t.nome; }).join('; ') };
+  }
+
+  var linhas = [], div = [], chaves = Object.keys(estado);
+  chaves.forEach(function (k) {
+    var s = estado[k];
+    var resp = s.responsavel != null ? String(s.responsavel).trim() : '';
+    if (!resp) return;
+    var st = eqNorm(s.status);
+    if (EQ_STATUS_FORA[st] || EQ_STATUS_EXTRAVIO[st]) return;
+    if (eqNorm(resp) === 'EM SEPARACAO') return;
+    var r = acharMat(resp);
+    if (!r.mat) {
+      div.push({ origem: 'BACKUP APP', linha: k, id: s.id || '', descricao: String(s.descricao || ''),
+                 responsavel: resp, matricula: '', motivo: r.erro });
+      return;
+    }
+    var saida = s.data_saida ? String(s.data_saida) : '';
+    var iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(saida);
+    if (iso) saida = iso[3] + '/' + iso[2] + '/' + iso[1];
+    linhas.push({ _linha: k, id: s.id || null, descricao: String(s.descricao || '').trim(),
+                  qtd: s.qtd, status: s.status, local: s.localizacao || '', saida: saida || null,
+                  resp: r.nome || resp, mat: r.mat });
+  });
+  return { linhas: linhas, divergencias: div, lotes: lotes.length, itensNoEstado: chaves.length };
 }
 
 /* PDFs da pasta de devolução -> por matrícula, conferindo o nome do arquivo com a mini master */
@@ -2637,6 +2834,11 @@ function eqFmtDataHora(iso) {
 function eqAvisarDivergencias(props, div, genAnterior) {
   var para = props.getProperty('EQUIP_EMAIL_DIVERGENCIAS');
   if (!para || !div.length || !genAnterior) return;   /* 1ª carga não dispara e-mail */
+  /* só manda de novo quando a lista de divergências muda (a base atualiza a cada movimentação) */
+  var assinDiv = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5,
+    div.map(function (d) { return (d.origem || '') + '|' + d.linha + '|' + d.responsavel; }).sort().join('\n')));
+  if (props.getProperty('EQUIP_DIV_ULTIMO') === assinDiv) return;
+  props.setProperty('EQUIP_DIV_ULTIMO', assinDiv);
   var linhas = div.slice(0, 200).map(function (d) {
     return '<tr><td>' + eqHtml(d.origem || '') + ' ' + d.linha + '</td><td>' + eqHtml(d.id) + '</td><td>' + eqHtml(d.descricao) +
            '</td><td>' + eqHtml(d.responsavel) + '</td><td>' + d.matricula + '</td><td>' + eqHtml(d.motivo) + '</td></tr>';

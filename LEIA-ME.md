@@ -1,5 +1,59 @@
 # Extreme Wind — Ferramentas de Campo
 
+## Atualização de 01/12/2026 (2) — RDO: DOLORES como um projeto só + 1 RDO por técnico por dia
+
+**DOLORES (só ela, por enquanto — lista `PROJETOS_AGRUPADOS` no `rdo/index.html`):**
+- Na aba SUPERVISORES a Dolores tem uma linha por equipe ("Dolores Eq 1".."Dolores Eq 4",
+  3 técnicos cada). No RDO o campo **Projeto** mostra só **DOLORES**, e o número da
+  equipe vai na **caixinha Equipe**, que fica **obrigatória** e tem de ser uma
+  equipe que existe na aba (hoje 1, 2, 3 ou 4).
+- A lista de técnicos da Dolores é a **soma das 4 equipes (12)**, e qualquer um
+  pode ir em qualquer equipe. Quem não é da Dolores não aparece e barra o envio;
+  ao trocar para a Dolores, quem não é de lá sai da equipe (com aviso).
+- Quem está numa linha da Dolores na aba abre o RDO com o projeto travado em
+  DOLORES e a caixinha com a equipe dele (pode trocar).
+- **No envio o nome é recomposto**: DOLORES + equipe 3 → "Dolores Eq 3" (o nome
+  real da aba). Planilha, PDF, e-mail e pastas do Dropbox continuam como antes,
+  e cada equipe tem o seu RDO do dia (um não substitui o outro).
+- Outros projetos: nada muda (cadastro inteiro na lista, caixinha opcional).
+- **O card Equipe nunca trava**: antes, quem recebia a equipe do último RDO ficava
+  com os técnicos desabilitados até tocar em "Editar". Agora vêm preenchidos e
+  livres para trocar (função `aplicarUltimoRdo`).
+
+**Cada técnico só pode estar em 1 RDO por dia (todos os projetos):**
+- Conferido no **Apps Script** (`conflitoTecnicosDoDia`, RDO.gs) antes de gravar,
+  pela coluna `Matriculas` da aba Relatorios. O RDO que está sendo refeito (mesma
+  equipe + data, ou mesmo técnico logado + data) não conta.
+- O técnico vê "RDO NÃO enviado… Já estão em outro RDO de 01/12/2026: Odilon
+  (mat. 130) — Dolores Eq 3…" e o rascunho fica salvo para ajustar a equipe.
+
+**Backend:** `resumoProjetos` (Code.gs) devolve `equipes: {'CLIENTE|PARQUE': [matrículas]}`;
+cache das listas `INPUTS_V6` (RDO.gs); regra nova `conflitoTecnicosDoDia` (RDO.gs).
+**Publicar nova versão da implantação existente.** Sem o Apps Script novo: o
+projeto DOLORES, a caixinha obrigatória e a recomposição já funcionam, mas a
+lista de técnicos não filtra e a regra de 1 RDO por dia não é conferida.
+
+Cópias de antes: `rdo/index.html.bak-2026-12-01b`, `Code.gs.bak-2026-12-01`, `RDO.gs.bak-2026-12-01`.
+
+## Atualização de 01/12/2026 — RDO: caixinha da equipe (0 a 6)
+
+- No card **Identificação**, ao lado do **Parque**, há uma caixinha **Equipe**
+  com 0, 1, 2, 3, 4, 5 e 6 (ou "—", vazio). Escolha livre do técnico, inclusive
+  quando cliente e parque vêm travados pelo projeto.
+- Se o nome do parque termina com um número de 0 a 6 ("GAMELEIRA 1",
+  "Dolores Eq 2"), a caixinha já vem com ele; o técnico pode trocar, e a troca
+  dele vale (trocar de parque depois não sobrescreve).
+- Vai no rascunho, no PDF gerado no aparelho ("Parque: GAMELEIRA 1 — Equipe 2")
+  e no envio (campo `equipe_num`).
+- **O Apps Script ainda não grava esse campo**: o PDF do Dropbox, o e-mail e a
+  planilha não mostram o número enquanto o `RDO.gs` não for ajustado.
+- **No painel do RDO, "Parque" virou "Projeto"**: rótulo do campo, "Selecione o
+  projeto…", aviso "Cliente e projeto preenchidos pela aba SUPERVISORES." e as
+  mensagens de campo faltando. O PDF, o resumo depois do envio, o e-mail e a
+  planilha continuam dizendo "Parque".
+- Só mudou o `rdo/index.html`. Cópia do anterior em `rdo/index.html.bak-2026-12-01`.
+- `CACHE` do `sw.js` subiu para v82.
+
 ## Atualização de 06/10/2026 — RDO: horários da WTG (SIEMENS)
 
 - Com cliente SIEMENS, **Parada da WTG, WTG posto em marcha, Fibra-on e
@@ -689,3 +743,25 @@ não deixar de casar.
 
 Para acrescentar preço: mexa só nos números dos dois mapas. O nome tem de bater
 com a grafia do `checklist.html`.
+
+## RDO: equipe sempre atual (24/11/2026)
+
+- `rdo/index.html`: o rascunho guarda a equipe do projeto (`equipeProjeto`). Se a equipe do projeto
+  mudar depois (troca feita na Reunião Diária → portal → aba SUPERVISORES), ao abrir o RDO a equipe
+  nova substitui a do rascunho e o técnico vê o aviso "A equipe do seu projeto foi atualizada".
+  Sem mudança, as edições do rascunho (ex.: alguém de folga) continuam valendo.
+- `EW-Apps-Script-RDO/Code.gs`: cache da aba SUPERVISORES caiu de 10 min para 1 min; matrícula da
+  equipe sem nome força uma releitura da MINI MASTER (técnico recém-cadastrado). Web app Versão 52.
+- `sw.js`: cache `ew-site-v76`.
+
+## Calculadoras: químicos de pintura retirados (27/11/2026)
+
+Saíram das três calculadoras os químicos de pintura/acabamento:
+- **GE:** abas Filler (Alexit Profile Filler 3) e Pintura (Top Coat 12 + Hardener 12 + Thinner).
+- **Nordex:** abas Filler 3, Pore Filler 6 e Pintura (TopCoat 12 + endurecedor + Thinner 12).
+- **Siemens:** abas Massa (Crystic X401), Gel Coat (Crystic RAL 7035), Top Coat 12 e a aba Pá LM
+  (que só tinha Top Coat 12 e Filler 3). "Aplicação Fita PBU" ficou só com a aba Fita PBU.
+
+Ficaram: laminação/estrutural, núcleo (GE), adesivo e Fita PBU (Siemens). O catálogo de materiais
+da Nordex e da Siemens mantém as entradas antigas só para cálculos já salvos no celular que ainda
+estão na fila de sincronização. `sw.js` passou para `ew-site-v77`.
