@@ -572,18 +572,21 @@ async function carregarRequisicoes(){
 const SIT_NOME = { devolvido:'Devolvido', repassado:'Repassado', extraviado:'Extraviado', avariado:'Devolvido avariado' };
 function sitsDaLinha(l){ return Array.isArray(l[5]) ? l[5] : []; }
 function resumoReq(q){
-  const r = { tot:0, fora:0, ext:0, ava:0, ultima:'' };
+  const r = { tot:0, fora:0, ext:0, ava:0, rep:0, ultima:'' };
   (q.linhas || []).forEach(l => {
     r.tot += Number(l[4]) || 0;
     sitsDaLinha(l).forEach(s => {
       const n = Number(s[1]) || 0; r.fora += n;
       if(s[0] === 'extraviado') r.ext += n;
       if(s[0] === 'avariado') r.ava += n;
+      if(s[0] === 'repassado') r.rep += n;
       const iso = String(s[2] || '').split('/').reverse().join('-');
       if(iso > r.ultima) r.ultima = iso;
     });
   });
-  r.devolvida = r.tot > 0 && r.fora >= r.tot;
+  /* repassado não conta como devolvido: quem ficou com os itens até o repasse ainda assina o recebimento */
+  r.devolvida = r.tot > 0 && r.fora - r.rep >= r.tot;
+  r.repassada = r.tot > 0 && r.fora >= r.tot && r.rep > 0 && !r.devolvida;
   r.parcial = r.fora > 0 && r.fora < r.tot;
   r.ultimaBr = r.ultima ? r.ultima.split('-').reverse().join('/') : '';
   return r;
@@ -645,12 +648,12 @@ function renderRequisicoes(){
     return '<div class="rq' + (q.assinada ? ' ok' : '') + (rs.devolvida && !q.assinada ? ' dev' : '') + '">'
       + '<div class="rq-topo"><span class="rq-num">' + esc(q.num) + '</span><span class="rq-badges">'
       + (q.assinada ? '<span class="badge badge-nao">Assinada</span>' : pedeAssinatura ? '<span class="badge badge-pend">Pendente</span>' : '')
-      + (rs.devolvida ? '<span class="badge badge-dev">Devolvida</span>' : rs.parcial ? '<span class="badge badge-dev">Parte devolvida</span>' : '')
+      + (rs.devolvida ? '<span class="badge badge-dev">Devolvida</span>' : rs.repassada ? '<span class="badge badge-dev">Repassada</span>' : rs.parcial ? '<span class="badge badge-dev">Parte devolvida</span>' : '')
       + (rs.ext ? '<span class="badge badge-ext">' + rs.ext + ' extraviado' + (rs.ext > 1 ? 's' : '') + '</span>' : '')
       + (rs.ava ? '<span class="badge badge-ext">' + rs.ava + ' avariado' + (rs.ava > 1 ? 's' : '') + '</span>' : '') + '</span></div>'
       + '<div class="ext-meta"><span>' + esc(q.data || '—') + '</span>' + (q.proj ? '<span>' + esc(q.proj) + '</span>' : '')
       + (n ? '<span>' + n + ' ' + (n === 1 ? 'unidade' : 'unidades') + '</span>' : '')
-      + (rs.devolvida && rs.ultimaBr ? '<span>baixa em ' + esc(rs.ultimaBr) + '</span>' : rs.parcial ? '<span>' + (rs.tot - rs.fora) + ' em campo</span>' : '')
+      + (rs.devolvida && rs.ultimaBr ? '<span>baixa em ' + esc(rs.ultimaBr) + '</span>' : rs.repassada && rs.ultimaBr ? '<span>repassada em ' + esc(rs.ultimaBr) + '</span>' : rs.parcial ? '<span>' + (rs.tot - rs.fora) + ' em campo</span>' : '')
       + (q.assinada && q.assinadaEm ? '<span>assinada em ' + esc(q.assinadaEm) + '</span>' : '') + '</div>'
       + (avisoCancelada(q) ? '<div class="rq-aviso">' + avisoCancelada(q) + '</div>' : '')
       + '<button type="button" class="rq-btn' + (pedeAssinatura ? ' forte' : '') + '" data-rq="' + i + '"><i class="fas fa-file-signature"></i> '
