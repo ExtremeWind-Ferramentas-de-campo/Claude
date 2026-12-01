@@ -1,5 +1,20 @@
 # Extreme Wind — Ferramentas de Campo
 
+## Atualização de 01/12/2026 (3) — RDO: regra de projeto + equipe para TODOS os projetos
+
+- A regra que era só da DOLORES vale para **todos**: o campo Projeto mostra só o
+  nome ("TUCANO", "SÃO VITOR", "OITIS MCU"…), o número da equipe vai na caixinha
+  e no envio o nome é recomposto ("TUCANO 2") — planilha, PDF e Dropbox como antes.
+- Caixinha **obrigatória** quando o projeto tem mais de uma equipe, e só aceita
+  equipe que existe. Projeto com **uma equipe só** (ex.: BAIXA DO FEIJÃO 1) já vem
+  com o número, sem escolha. Trocar de projeto esvazia um número que não existe no novo.
+- Lista de técnicos = soma das equipes do projeto, livres entre elas; o aviso mostra
+  "N técnicos do projeto X". 1 RDO por técnico por dia continua valendo.
+- Rascunho/último RDO antigos guardavam "TUCANO 2": não voltam sozinhos no campo
+  Projeto (o técnico escolhe de novo; quem está na aba SUPERVISORES recebe pelo projeto).
+- Só mudou o `rdo/index.html` (funções `grupoDoParque`, `ehGrupo`, `sugerirEquipeNum`).
+  Cópia de antes: `rdo/index.html.bak-2026-12-01c`. `sw.js` v84.
+
 ## Atualização de 01/12/2026 (2) — RDO: DOLORES como um projeto só + 1 RDO por técnico por dia
 
 **DOLORES (só ela, por enquanto — lista `PROJETOS_AGRUPADOS` no `rdo/index.html`):**

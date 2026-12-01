@@ -972,7 +972,7 @@ function atualizarCamposSiemens(){
 
 selCliente.addEventListener('change',()=>{
   const lista=parquesDaLista(selCliente.value);
-  /* DOLORES Eq 1..4 viram uma opção só, "DOLORES" (ver PROJETOS_AGRUPADOS) */
+  /* as equipes de cada projeto viram uma opção só: DOLORES 1..4 -> "DOLORES" (ver grupoDoParque) */
   const opcoes=[], visto={};
   lista.forEach(p=>{ const v=grupoDoParque(p)||p; if(!visto[v]){ visto[v]=1; opcoes.push(v); } });
   selParque.innerHTML = '<option value="">Selecione o projeto…</option>'
@@ -987,9 +987,28 @@ selCliente.addEventListener('change',()=>{
    mas só enquanto o técnico não escolheu outro à mão. */
 const selEquipeNum=document.getElementById('equipe_num');
 function sugerirEquipeNum(){
+  let n='';
   const m=/(\d+)\s*$/.exec(selParque.value||'');
-  const n=(m && +m[1]<=6) ? String(+m[1]) : '';
-  if(!n) return;
+  if(m) n=String(+m[1]);
+  else if(selParque.value){
+    const mb=membrosDoGrupo(selCliente.value,selParque.value);
+    const nums=mb.map(numeroDoParque).filter(Boolean);
+    if(mb.length===1 && nums.length===1 && +nums[0]<=6){
+      /* projeto com uma equipe só (ex.: BAIXA DO FEIJÃO 1): é sempre ela */
+      selEquipeNum.value=nums[0]; selEquipeNum.dataset.auto='1';
+      return;
+    }
+    /* número que não existe no projeto novo (ex.: 3 vindo da DOLORES para o TUCANO): esvazia */
+    if(selEquipeNum.value && nums.length && nums.indexOf(selEquipeNum.value)<0){
+      selEquipeNum.value=''; selEquipeNum.dataset.auto='0';
+    }
+  }
+  if(n && +n>6) n='';
+  if(!n){
+    /* projeto com várias equipes: número automático de outro projeto não vale */
+    if(selEquipeNum.dataset.auto==='1'){ selEquipeNum.value=''; selEquipeNum.dataset.auto='0'; }
+    return;
+  }
   if(!selEquipeNum.value || selEquipeNum.dataset.auto==='1'){
     selEquipeNum.value=n; selEquipeNum.dataset.auto='1';
   }
@@ -997,17 +1016,17 @@ function sugerirEquipeNum(){
 selParque.addEventListener('change',sugerirEquipeNum);
 selEquipeNum.addEventListener('change',()=>{ selEquipeNum.dataset.auto='0'; });
 
-/* ===================== PROJETO COM VÁRIAS EQUIPES (01/12/2026) =====================
-   Por enquanto SÓ a DOLORES. Na aba SUPERVISORES ela tem uma linha por equipe
-   ("Dolores Eq 1" .. "Dolores Eq 4", 3 técnicos cada). No RDO:
-   - o campo Projeto mostra só "DOLORES"; o número da equipe vai na caixinha,
-     que fica OBRIGATÓRIA (e tem de ser uma equipe que existe);
-   - a lista de técnicos é a soma das equipes (os 12), e qualquer um deles pode
-     ir em qualquer equipe; quem não é da Dolores não aparece;
-   - no envio o nome é RECOMPOSTO ("Dolores Eq 3"): planilha, PDF e pastas do
-     Dropbox continuam como antes, e cada equipe tem o seu RDO do dia.
-   Outros projetos: nada muda. Para agrupar outro, acrescente o nome aqui. */
-const PROJETOS_AGRUPADOS=['DOLORES'];
+/* ===================== PROJETO + EQUIPE (01/12/2026) =====================
+   Vale para TODOS os projetos. Na aba SUPERVISORES cada equipe é uma linha com
+   o número no fim do nome ("DOLORES 1".."DOLORES 4", "TUCANO 1", "TUCANO 2"...).
+   No RDO:
+   - o campo Projeto mostra só o nome do projeto ("DOLORES", "TUCANO"); o número
+     da equipe vai na caixinha, OBRIGATÓRIA quando o projeto tem mais de uma
+     equipe (e tem de ser uma que existe); com uma equipe só, já vem preenchida;
+   - a lista de técnicos é a soma das equipes do projeto, e qualquer um deles
+     pode ir em qualquer equipe; quem não é do projeto não aparece;
+   - no envio o nome é RECOMPOSTO ("DOLORES 3"): planilha, PDF e pastas do
+     Dropbox continuam como antes, e cada equipe tem o seu RDO do dia. */
 var EQUIPES_MAPA;   /* { 'CLIENTE|PARQUE': [matrículas] } — var sem valor: pode chegar antes desta linha */
 function definirEquipes(m){ if(m && typeof m==='object' && !Array.isArray(m)) EQUIPES_MAPA=m; }
 function normMatJs(m){ const d=String(m==null?'':m).replace(/\D/g,''); return d.replace(/^0+/,'')||d; }
@@ -1022,9 +1041,25 @@ function baseProjeto(nome){
   }while(s!==ant);
   return s||orig;
 }
-/** "DOLORES" se o parque é de um projeto agrupado; '' se não é. */
-function grupoDoParque(nome){ const b=baseProjeto(nome); return PROJETOS_AGRUPADOS.indexOf(b)>=0 ? b : ''; }
-function ehGrupo(valor){ return PROJETOS_AGRUPADOS.indexOf(String(valor||''))>=0; }
+/** Nome do projeto, sem o número da equipe e com os acentos: "SÃO VITOR 2" -> "SÃO VITOR",
+    "DOLORES 3" -> "DOLORES", "Dolores Eq 1" -> "DOLORES". Sem número, é o próprio nome. */
+function grupoDoParque(nome){
+  let s=String(nome||'').trim().toUpperCase().replace(/\s+/g,' ');
+  const orig=s; let ant;
+  do{
+    ant=s;
+    s=s.replace(/\s*\d+$/,'').replace(/[\s&,\/\-.]+$/,'').replace(/(^|\s)(EQ|EQUIPE)$/,'');
+  }while(s!==ant);
+  return s||orig;
+}
+/** O valor é um projeto da lista (de qualquer cliente) ou o projeto de quem logou? */
+function ehGrupo(valor){
+  valor=String(valor||'');
+  if(!valor) return false;
+  const pq=(IN.projetos&&IN.projetos.parques)||{};
+  if(Object.keys(pq).some(c=>(pq[c]||[]).some(p=>grupoDoParque(p)===valor))) return true;
+  return !!(PROJ.dados && grupoDoParque(PROJ.dados.parque)===valor);
+}
 function numeroDoParque(nome){ const m=/(\d+)\s*$/.exec(String(nome||'')); return m ? String(+m[1]) : ''; }
 /** Linhas da aba (nomes reais) que formam o projeto agrupado: "Dolores Eq 1".."Dolores Eq 4". */
 function membrosDoGrupo(cliente,grupo){
