@@ -208,6 +208,10 @@
   .rq-foto-btn input{display:none}
   .rq-foto{max-width:150px;max-height:200px;border-radius:12px;border:1px solid var(--card-line);display:block;margin-top:8px}
   .rq-foto[hidden]{display:none}
+  .rq-obs{width:100%;min-height:84px;border:1px solid var(--card-line);border-radius:12px;padding:10px 12px;font-family:inherit;font-size:.86rem;
+    color:var(--ink);background:var(--card);resize:vertical;line-height:1.4}
+  .rq-obs:focus{outline:2px solid var(--cor);outline-offset:1px}
+  .rq-cont{font-size:.72rem;color:var(--muted);text-align:right;margin-top:4px}
   .rq-decl{display:flex;gap:8px;align-items:flex-start;font-size:.84rem;font-weight:600;line-height:1.4;margin-top:4px}
   .rq-decl input{margin-top:3px;width:18px;height:18px;flex-shrink:0}
   .rq-msg{margin-top:8px;font-size:.84rem;font-weight:700;text-align:center;min-height:1.2em}
@@ -702,6 +706,16 @@ function pdfRequisicao(q, assin){
       headStyles:{ fillColor:[221,230,236], textColor:20 } });
     y = doc.lastAutoTable.finalY + 6;
   }
+  /* observação escrita pelo recebedor na assinatura */
+  if(assin && assin.obs){
+    doc.setFont('helvetica','normal'); doc.setFontSize(8.5);
+    const linhasObs = doc.splitTextToSize(assin.obs, W - 2 * M - 6), hObs = 9 + linhasObs.length * 3.8;
+    if(y + hObs > 280){ doc.addPage(); y = 20; }
+    doc.setDrawColor(199, 125, 10); doc.setFillColor(255, 248, 235); doc.setLineWidth(0.3); doc.rect(M, y, W - 2 * M, hObs, 'FD');
+    doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(138, 82, 0); doc.text('OBSERVAÇÕES DO RECEBEDOR', M + 3, y + 5);
+    doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(20); doc.text(linhasObs, M + 3, y + 10);
+    doc.setDrawColor(20); y += hObs + 6;
+  }
   if(y > 225){ doc.addPage(); y = 20; }
   /* assinaturas: recebedor, separação, suprimentos */
   const cw = (W - 2 * M - 16) / 3, yl = y + 26;
@@ -725,8 +739,8 @@ function pdfRequisicao(q, assin){
     doc.setFont('helvetica','normal'); doc.setFontSize(8.5);
     [ 'Recebedor: ' + (REQS.nome || '') + '  ·  Matrícula ' + REQS.mat,
       'Assinado em: ' + assin.em + ' (pelo portal Meus Equipamentos, com login do colaborador)',
-      'Declaração: recebi os materiais listados acima em perfeitas condições de uso.',
-      'Código de verificação: ' + assin.codigo ].forEach((t, i) => doc.text(t, M + 36, y2 + 15 + i * 6, { maxWidth: W - 2 * M - 40 }));
+      'Declaração: recebi os materiais listados acima em perfeitas condições de uso' + (assin.obs ? ', com as observações registradas acima.' : '.'),
+      'Código de verificação: ' + assin.codigo ].reduce((yy, t) => { const ls = doc.splitTextToSize(t, W - 2 * M - 40); doc.text(ls, M + 36, yy); return yy + 2.4 + ls.length * 3.6; }, y2 + 15);
   }
   return doc;
 }
@@ -804,6 +818,8 @@ function abrirRequisicao(i){
       + '<div class="rq-passo"><h3>2. Selfie</h3><p class="rq-ajuda">Tire uma foto do seu rosto agora. Ela vai junto com a assinatura.</p>'
       + '<label class="rq-foto-btn"><i class="fas fa-camera"></i> Tirar selfie<input type="file" accept="image/*" capture="user"></label>'
       + '<img class="rq-foto" alt="Sua selfie" hidden></div>'
+      + '<div class="rq-passo"><h3>3. Observações (opcional)</h3><p class="rq-ajuda">Algum ponto sobre um item? Escreva aqui, com o ID. Ex.: ID 551 com costura gasta. Vai no PDF assinado.</p>'
+      + '<textarea class="rq-obs" maxlength="600" aria-label="Observações sobre os itens" placeholder="Sem observações"></textarea><div class="rq-cont">0/600</div></div>'
       + '<div class="rq-passo"><label class="rq-decl"><input type="checkbox"> Declaro que recebi os materiais listados acima em perfeitas condições de uso.</label>'
       + '<button type="button" class="rq-btn forte" data-acao="assinar"><i class="fas fa-signature"></i> Assinar e enviar</button></div>')
     + '<div class="rq-msg" aria-live="polite"></div></div>';
@@ -844,6 +860,10 @@ function abrirRequisicao(i){
     catch(_){ msg.className = 'rq-msg erro'; msg.textContent = 'Não deu para ler a foto. Tente de novo.'; }
   });
 
+  /* observação opcional do recebedor */
+  const obsEl = ov.querySelector('.rq-obs'), obsCont = ov.querySelector('.rq-cont');
+  obsEl.addEventListener('input', () => { obsCont.textContent = obsEl.value.length + '/600'; });
+
   const btn = ov.querySelector('[data-acao="assinar"]'), decl = ov.querySelector('.rq-decl input');
   btn.addEventListener('click', async () => {
     msg.className = 'rq-msg erro';
@@ -856,9 +876,10 @@ function abrirRequisicao(i){
       const agora = new Date(), p2 = n => String(n).padStart(2, '0');
       const em = p2(agora.getDate()) + '/' + p2(agora.getMonth() + 1) + '/' + agora.getFullYear() + ' às ' + p2(agora.getHours()) + ':' + p2(agora.getMinutes());
       const codigo = await codigoVerificacao(q, em);
-      const doc = pdfRequisicao(q, { img: cv.toDataURL('image/png'), foto: foto, em: em, codigo: codigo });
+      const obs = obsEl.value.replace(/\s+$/g, '').replace(/^\s+/g, '').slice(0, 600);
+      const doc = pdfRequisicao(q, { img: cv.toDataURL('image/png'), foto: foto, em: em, codigo: codigo, obs: obs });
       const pdf = doc.output('datauristring');
-      const r = await chamarPost({ acao:'assinarRequisicao', token: ss.token, num: q.num, pdf: pdf, foto: foto, codigo: codigo, navegador: navigator.userAgent });
+      const r = await chamarPost({ acao:'assinarRequisicao', token: ss.token, num: q.num, pdf: pdf, foto: foto, codigo: codigo, obs: obs, navegador: navigator.userAgent });
       if(!r){ throw new Error('rede'); }
       if(r.sessao === false){ paraOLogin(); return; }
       if(!r.ok){ msg.className = 'rq-msg erro'; msg.textContent = r.erro || 'Não foi possível enviar.'; if(r.jaAssinada){ q.assinada = true; renderRequisicoes(); } btn.disabled = !!r.jaAssinada; return; }
