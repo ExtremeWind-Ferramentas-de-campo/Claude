@@ -52,7 +52,7 @@
 var CC_PASTA_PADRAO = 'id:zJii0PvESPAAAAAAAAqUvA';   /* CONTRACHEQUE - OPERACIONAL */
 var CC_CACHE_SEG = 300;                               /* 5 min: PDF novo aparece rápido */
 var CC_CACHE_MAX = 90000;                             /* limite do CacheService é 100 KB */
-var CC_PFX = 'CC2_';
+var CC_PFX = 'CC3_';
 
 var CC_TIPOS = [
   { tipo: 'contracheque', titulo: 'Contracheque' },
@@ -241,12 +241,45 @@ function ccIndice(forcar) {
   }
   ind.tipos.bancohoras = gB;
 
+  /* Folha de ponto e banco de horas vêm só com o NOME. O DP usa o mesmo nome no
+     contracheque ("NOME - MAT.pdf"): esse par nome -> matrícula liga os arquivos à
+     matrícula, sem depender de o nome do cadastro ser idêntico ao do DP. */
+  var ponte = ccPonteNomeMat(ind.tipos.contracheque);
+  ccLigarPorMat(ind.tipos.ponto, ponte);
+  ccLigarPorMat(ind.tipos.bancohoras, ponte);
+
   try {
     var txt = JSON.stringify(ind);
     if (txt.length <= CC_CACHE_MAX) cache.put(CC_PFX + 'IND', txt, CC_CACHE_SEG);
     /* índice grande demais: segue sem cache */
   } catch (e1) { /* idem */ }
   return ind;
+}
+
+/* chave de nome -> matrícula, a partir dos contracheques (nome que aparece com
+   duas matrículas diferentes fica de fora: ambíguo) */
+function ccPonteNomeMat(gCc) {
+  var ponte = {}, ruim = {};
+  Object.keys(gCc.porMat || {}).forEach(function (mat) {
+    gCc.porMat[mat].forEach(function (f) {
+      var ch = ccChaveNome(f.nome);
+      if (!ch) return;
+      if (ponte[ch] && ponte[ch] !== mat) ruim[ch] = 1;
+      ponte[ch] = mat;
+    });
+  });
+  Object.keys(ruim).forEach(function (ch) { delete ponte[ch]; });
+  return ponte;
+}
+
+/* arquivos só com nome que a ponte reconhece passam para porMat (e saem de porNome) */
+function ccLigarPorMat(g, ponte) {
+  Object.keys(g.porNome || {}).forEach(function (ch) {
+    var mat = ponte[ch];
+    if (!mat) return;
+    g.porMat[mat] = (g.porMat[mat] || []).concat(g.porNome[ch]);
+    delete g.porNome[ch];
+  });
 }
 
 function ccVazio() {

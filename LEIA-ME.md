@@ -2,6 +2,15 @@
 
 ## Histórico de versões
 
+### v1.1.1 — 07/12/2026 — Folha de ponto e banco de horas achados pela matrícula do contracheque
+
+- Os PDFs de folha de ponto e de banco de horas vêm só com o nome (`NOME.pdf`). Agora o
+  nome é ligado à matrícula pelo contracheque do mesmo mês (`NOME - MATRÍCULA.pdf`, mesmo
+  nome escrito pelo DP), e a conferência é a mesma do contracheque. Antes exigia o nome
+  idêntico ao do cadastro, e quase ninguém via os documentos.
+- Só backend: colar o `Contracheque.gs` novo e publicar nova versão da implantação
+  (o `Code.gs` não muda). Cache passou para `CC3_`.
+
 ### v1.1.0 — 07/12/2026 — Meus Dados: folha de ponto e banco de horas no Contracheque-Operacional
 
 - A tela **Contracheque-Operacional** (`meus-dados/contracheque.html`) mostra agora
