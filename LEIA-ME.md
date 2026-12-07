@@ -2,6 +2,26 @@
 
 ## Histórico de versões
 
+### v1.2.0 — 07/12/2026 — Bot EHS: observações por padrão de cliente
+
+- **Novo `EW-Apps-Script-RDO/BotEHS.gs`** (mesmo projeto do Apps Script do RDO). Lê cada
+  Report Diário de EHS da aba "Reports EHS", confere contra o padrão do cliente (GE,
+  NORDEX, NORDEX MX, SIEMENS; outro cliente = padrão EW) e grava **observações leves**
+  (ATENÇÃO / OBS / INFO) na aba nova **"Bot EHS - Observações"** da planilha do RDO.
+- **Onde a equipe vê:** Portal Administrativo > **Status RD EHS**, botão "Bot: …" em cada
+  card de report (portal v1.7.0). É lá que se valida (Autorizado Sim/Não).
+- **Não barra ninguém:** não mexe no envio do report, no app, no PDF, nas fotos nem na aba
+  "Reports EHS". Roda por gatilho depois do report gravado; se falhar, o técnico não percebe.
+- Regras em `BOT_PERFIS`, cada uma com a fonte: GE = Anexos 1, 3 e 5 do BID GE 2027 +
+  controle interno; Siemens = Ap.01 e Ap.11; Nordex = controle interno; **Nordex MX =
+  provisório**. Nenhum cliente define prazo do report diário: o bot usa 24 h (interno).
+  "NÃO FEZ" com justificativa que diz "não se aplica" vira OBS de marcação trocada.
+- **Instalar:** colar o arquivo no editor, rodar `botEhsTestar()` (só log), depois
+  `botEhsInstalar()` (a cada 30 min + resumo às 18h) e, se quiser o histórico,
+  `botEhsReanalisarTudo()`. E-mail só com `EHS_BOT_EMAILS`; desligar com
+  `EHS_BOT_DESLIGADO = SIM`. Não precisa de nova implantação (roda por acionador).
+- Teste local nos 176 reports reais (07/12): 78 itens, 21 ATENÇÃO (17 Nordex MX, 4 Siemens).
+
 ### v1.1.1 — 07/12/2026 — Folha de ponto e banco de horas achados pela matrícula do contracheque
 
 - Os PDFs de folha de ponto e de banco de horas vêm só com o nome (`NOME.pdf`). Agora o
