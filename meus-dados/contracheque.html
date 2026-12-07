@@ -84,6 +84,14 @@
   .cc-btn:disabled{opacity:.6;cursor:default}
   .cc-msg{margin-top:10px;font-size:.82rem;font-weight:600;color:var(--muted);min-height:1.2em}
   .cc-msg a{color:var(--cor-forte);font-weight:800}
+  .docs{display:flex;flex-direction:column;gap:14px}
+  .cc-tit{font-size:1.08rem;font-weight:800;color:var(--ink);margin-bottom:6px;line-height:1.25}
+  .cc.vazio{border-top-color:var(--card-line);padding:16px 14px 14px;opacity:.85}
+  .cc.vazio .cc-ico{width:44px;height:44px;border-radius:14px;font-size:1.2rem;margin-bottom:8px;
+    background:var(--card-line);color:var(--muted)}
+  .cc.vazio .cc-tit{font-size:.98rem;color:var(--muted)}
+  .cc-vazio-txt{font-size:.85rem;font-weight:600;color:var(--muted);line-height:1.5}
+  .cc-vazio-txt b{color:var(--ink)}
 
   .btn-recarregar{width:100%;min-height:48px;border:1px solid var(--panel-border);border-radius:14px;cursor:pointer;
     font-family:inherit;font-size:.95rem;font-weight:800;color:var(--ink);background:var(--panel);
@@ -117,7 +125,7 @@
     <i class="fas fa-rotate"></i> Atualizar
   </button>
 
-  <p class="nota">O contracheque é pessoal: só aparece para a sua matrícula.</p>
+  <p class="nota">Os documentos são pessoais: só aparecem para você.</p>
 </main>
 
 <footer>Extreme Wind Blade Services &copy; <span id="year"></span> · Uso interno. Realizado por Ryan Neves.</footer>
@@ -165,27 +173,39 @@ function iniciais(nome){
 }
 
 /* JSONP: plano B quando o navegador não deixa ler a resposta do POST */
-function pedirJsonp(acao, token){
+function pedirJsonp(acao, token, tipo){
   return new Promise(resolve=>{
     const cb = '__ccCb' + Date.now() + Math.floor(Math.random()*1000);
     let pronto = false;
     window[cb] = j => { pronto = true; resolve(j); try{ delete window[cb]; }catch(_){ window[cb]=null; } };
     const sc = document.createElement('script');
     sc.src = ENDPOINT + (ENDPOINT.indexOf('?')>=0?'&':'?')
-           + 'acao=' + acao + '&token=' + encodeURIComponent(token) + '&callback=' + cb;
+           + 'acao=' + acao + '&token=' + encodeURIComponent(token)
+           + (tipo ? '&tipo=' + encodeURIComponent(tipo) : '')
+           + '&callback=' + cb;
     sc.onerror = ()=>{ if(!pronto) resolve(null); };
     document.head.appendChild(sc);
     setTimeout(()=>{ if(!pronto) resolve(null); }, 45000);
   });
 }
-async function pedir(acao, token){
+async function pedir(acao, token, tipo){
   let r = null;
+  const corpo = {acao: acao, token: token};
+  if(tipo) corpo.tipo = tipo;
   try{
-    const res = await fetch(ENDPOINT, { method:'POST', body: JSON.stringify({acao: acao, token: token}) });
+    const res = await fetch(ENDPOINT, { method:'POST', body: JSON.stringify(corpo) });
     r = await res.json();
   }catch(_){ r = null; }
-  return r || await pedirJsonp(acao, token);
+  return r || await pedirJsonp(acao, token, tipo);
 }
+
+/* Documentos que a tela sabe mostrar. Tipo desconhecido vindo do servidor é ignorado
+   (o tipo também entra em id/atributo, por isso só valores desta lista). */
+const DOCS = {
+  contracheque: { ico:'fa-money-check-dollar', titulo:'Contracheque',                  nome:'contracheque',   o:'o', seu:'seu' },
+  ponto:        { ico:'fa-calendar-days',      titulo:'Folha de ponto',                nome:'folha de ponto', o:'a', seu:'sua' },
+  bancohoras:   { ico:'fa-business-time',      titulo:'Banco de horas e horas extras', nome:'banco de horas', o:'o', seu:'seu' }
+};
 
 function mostrarEstado(icone, texto, classe){
   elConteudo.innerHTML = '<div class="estado ' + (classe||'') + '">'
@@ -197,7 +217,8 @@ function cabecalho(r){
     + '<div><div class="tec-nome">' + esc(r.nome) + '</div><div class="tec-mat">Matrícula ' + esc(r.mat) + '</div></div></div>';
 }
 
-function mostrar(r){
+/* Backend antigo (sem r.docs): exatamente a tela de antes, só o contracheque. */
+function mostrarSoContracheque(r){
   if(!r.encontrado){
     elConteudo.innerHTML = cabecalho(r)
       + '<div class="estado vazio"><i class="fas fa-file-circle-xmark"></i>'
@@ -211,27 +232,60 @@ function mostrar(r){
     +   '<div class="cc-ref">Contracheque referente ao mês de</div>'
     +   '<div class="cc-mes">' + esc(r.mes) + '</div>'
     +   '<div class="cc-post">Postado dia <b>' + esc(r.postadoEm || '—') + '</b></div>'
-    +   '<button type="button" class="cc-btn" id="ccBaixar"><i class="fas fa-file-arrow-down"></i> Baixar PDF</button>'
-    +   '<div class="cc-msg" id="ccMsg" aria-live="polite"></div>'
+    +   '<button type="button" class="cc-btn" data-tipo="contracheque"><i class="fas fa-file-arrow-down"></i> Baixar PDF</button>'
+    +   '<div class="cc-msg" id="ccMsg-contracheque" aria-live="polite"></div>'
     + '</div>';
+}
+
+/* Backend novo: um cartão por documento de r.docs. */
+function cartaoDoc(d){
+  const info = DOCS[d.tipo];
+  const titulo = d.titulo || info.titulo;
+  if(!d.encontrado){
+    return '<div class="cc vazio">'
+      +   '<div class="cc-ico"><i class="fas ' + info.ico + '"></i></div>'
+      +   '<div class="cc-tit">' + esc(titulo) + '</div>'
+      +   '<div class="cc-vazio-txt">Ainda não há ' + esc(info.nome) + ' ' + info.seu + ' no mês vigente'
+      +     (d.mes ? ' (<b>' + esc(d.mes) + '</b>)' : '') + '.</div>'
+      + '</div>';
+  }
+  return '<div class="cc">'
+    +   '<div class="cc-ico"><i class="fas ' + info.ico + '"></i></div>'
+    +   '<div class="cc-tit">' + esc(titulo) + '</div>'
+    +   (d.mes ? '<div class="cc-ref">referente ao mês de</div><div class="cc-mes">' + esc(d.mes) + '</div>' : '')
+    +   '<div class="cc-post">Postado dia <b>' + esc(d.postadoEm || '—') + '</b></div>'
+    +   '<button type="button" class="cc-btn" data-tipo="' + d.tipo + '"><i class="fas fa-file-arrow-down"></i> Baixar PDF</button>'
+    +   '<div class="cc-msg" id="ccMsg-' + d.tipo + '" aria-live="polite"></div>'
+    + '</div>';
+}
+
+function mostrar(r){
+  const docs = Array.isArray(r.docs)
+    ? r.docs.filter(d => d && typeof d.tipo === 'string' && Object.prototype.hasOwnProperty.call(DOCS, d.tipo))
+    : [];
+  if(!docs.length){ mostrarSoContracheque(r); return; }
+  elConteudo.innerHTML = cabecalho(r)
+    + '<div class="docs">' + docs.map(cartaoDoc).join('') + '</div>';
 }
 
 async function baixar(botao){
   const ss = sessao();
   if(!ss){ paraOLogin(); return; }
-  const msg = document.getElementById('ccMsg');
+  const tipo = Object.prototype.hasOwnProperty.call(DOCS, botao.dataset.tipo) ? botao.dataset.tipo : 'contracheque';
+  const nome = DOCS[tipo].nome;
+  const msg = document.getElementById('ccMsg-' + tipo);
   /* abre a aba já no toque (senão o celular bloqueia a janela) e aponta para o PDF depois */
   let janela = null;
   try{ janela = window.open('', '_blank'); }catch(_){ janela = null; }
-  if(janela){ try{ janela.document.write('<p style="font-family:sans-serif;padding:24px">Abrindo o contracheque…</p>'); }catch(_){} }
+  if(janela){ try{ janela.document.write('<p style="font-family:sans-serif;padding:24px">Abrindo ' + DOCS[tipo].o + ' ' + nome + '…</p>'); }catch(_){} }
   botao.disabled = true; msg.textContent = 'Abrindo…';
 
-  const r = await pedir('contrachequeLink', ss.token);
+  const r = await pedir('contrachequeLink', ss.token, tipo);
   botao.disabled = false;
   if(r && r.sessao === false){ if(janela) try{ janela.close(); }catch(_){} paraOLogin(); return; }
   if(!r || !r.ok || !r.url){
     if(janela) try{ janela.close(); }catch(_){}
-    msg.textContent = (r && r.erro) || 'Não foi possível abrir o contracheque agora. Confira a internet e tente de novo.';
+    msg.textContent = (r && r.erro) || 'Não foi possível abrir ' + DOCS[tipo].o + ' ' + nome + ' agora. Confira a internet e tente de novo.';
     return;
   }
   if(janela && !janela.closed){ janela.location.href = r.url; msg.textContent = 'PDF aberto em outra aba.'; }
@@ -239,8 +293,8 @@ async function baixar(botao){
 }
 
 elConteudo.addEventListener('click', e => {
-  const b = e.target.closest('#ccBaixar');
-  if(b) baixar(b);
+  const b = e.target.closest('.cc-btn[data-tipo]');
+  if(b && !b.disabled) baixar(b);
 });
 
 async function consultar(){

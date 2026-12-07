@@ -1,5 +1,27 @@
 # Extreme Wind — Ferramentas de Campo
 
+## Histórico de versões
+
+### v1.1.0 — 07/12/2026 — Meus Dados: folha de ponto e banco de horas no Contracheque-Operacional
+
+- A tela **Contracheque-Operacional** (`meus-dados/contracheque.html`) mostra agora
+  3 documentos do mês vigente, um cartão para cada: **Contracheque**, **Folha de ponto**
+  e **Banco de horas e horas extras**, cada um com seu botão "Baixar PDF". Documento
+  que ainda não saiu aparece num cartão discreto, sem botão.
+- **Folha de ponto** não tem matrícula no nome do arquivo: só aparece se o nome no
+  arquivo for **exatamente** o nome do cadastro do técnico.
+- O contracheque passa a aceitar também arquivos no formato `NOME - MATRÍCULA.pdf`.
+- A pasta **FOLHA DE PONTO** não é mais confundida com contracheque.
+- Backend: colar o `Contracheque.gs` novo + 1 linha no `Code.gs` e **publicar nova
+  versão da implantação** do Apps Script.
+- A tela funciona com o backend antigo: sem a lista de documentos na resposta,
+  mostra só o contracheque, como antes.
+- Card do menu Meus Dados com a nova descrição; `sw.js` em `ew-site-v89`.
+
+### v1.0.0 — estado até 03/12/2026
+
+- Versão de partida: tudo o que está registrado abaixo (o repositório ainda não tinha número de versão).
+
 ## Atualização de 01/12/2026 (3) — RDO: regra de projeto + equipe para TODOS os projetos
 
 - A regra que era só da DOLORES vale para **todos**: o campo Projeto mostra só o
