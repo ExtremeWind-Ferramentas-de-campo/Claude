@@ -752,10 +752,9 @@ function testarDataNascimento() {
  * MATRICULA: várias numa célula, separadas por vírgula ("292, 189, 296").
  *
  * Qual projeto vale para uma matrícula:
- *   - SITUAÇÃO preenchida: só "Em andamento" (as datas não contam);
- *   - SITUAÇÃO vazia: só os que estão em andamento HOJE (início <= hoje <= término);
- *   - término ilegível, antes do início ou fora de 2000..2100 (ex.: digitado
- *     1926) é ignorado — o projeto continua valendo;
+ *   - 09/12/2026: projeto só SAI quando é CONCLUÍDO. "Em andamento" e
+ *     "Em atraso" valem; "Concluído" e "A iniciar" não (as datas não contam);
+ *   - SITUAÇÃO vazia: vale desde o INÍCIO; a previsão de término não tira;
  *   - matrícula em dois projetos em andamento: vale o de INÍCIO mais recente,
  *     e a resposta avisa os outros (campo "outros") para o técnico ver.
  *   - nenhum em andamento: projeto = null e o formulário volta a ser manual.
@@ -860,16 +859,17 @@ function hojeIso() {
   return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
 }
 
-/** Projeto em andamento hoje? (ver regras no cabeçalho do bloco)
- *  A coluna SITUAÇÃO manda: preenchida, só vale "Em andamento" (as datas não
- *  contam). Vazia (ou aba sem a coluna), vale a regra antiga das datas. */
+/** Projeto vale nas listas hoje? (ver regras no cabeçalho do bloco)
+ *  09/12/2026 (regra do usuário): projeto SÓ SAI das listas quando é
+ *  CONCLUÍDO. "Em atraso" (previsão de término vencida — o portal grava isso
+ *  sozinho em InputsSync.gs, rotuloSituacao_) continua valendo: a equipe segue
+ *  em campo (caso TUCANO 2, previsão 08/12, sumiu do Report EHS em 09/12).
+ *  "A iniciar" ainda não entrou. A previsão de término NUNCA tira da lista. */
 function projetoAtivo(p, hoje) {
   var sit = chaveNome(p.situacao || '');
-  if (sit) return sit.indexOf('andamento') >= 0;
-  if (p.inicio && p.inicio > hoje) return false;
-  var fimValido = p.termino && (!p.inicio || p.termino >= p.inicio);
-  if (fimValido && p.termino < hoje) return false;
-  return true;
+  if (sit) return sit.indexOf('conclu') < 0 && sit.indexOf('iniciar') < 0;
+  /* SITUAÇÃO vazia (ou aba sem a coluna): só o início conta */
+  return !(p.inicio && p.inicio > hoje);
 }
 
 /**

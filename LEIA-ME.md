@@ -2,6 +2,19 @@
 
 ## Histórico de versões
 
+### v1.2.1 — 09/12/2026 — Projeto em atraso continua nas listas até ser concluído
+
+- **Problema:** o TUCANO 2 (previsão de término 08/12) sumiu da lista de parques do
+  Report Diário de EHS e do RDO em 09/12, com a equipe ainda em campo. O portal grava
+  sozinho a SITUAÇÃO "Em atraso" na aba SUPERVISORES quando a previsão passa, e o
+  Apps Script do RDO só aceitava "Em andamento".
+- **Regra nova (`EW-Apps-Script-RDO/Code.gs`, `projetoAtivo`):** projeto só sai das listas
+  quando é **Concluído**. "Em andamento" e "Em atraso" valem; "A iniciar" ainda não
+  aparece. Sem SITUAÇÃO na aba, conta só o início — a previsão de término nunca tira
+  o projeto da lista.
+- **Instalar:** no projeto do Apps Script do RDO, trocar a função `projetoAtivo` pela
+  desta versão e publicar uma Nova versão da implantação.
+
 ### v1.2.0 — 07/12/2026 — Bot EHS: observações por padrão de cliente
 
 - **Novo `EW-Apps-Script-RDO/BotEHS.gs`** (mesmo projeto do Apps Script do RDO). Lê cada
