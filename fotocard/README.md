@@ -4,7 +4,7 @@ App PWA para registro fotográfico de inspeção e reparo de pás eólicas.
 
 ## Versão
 
-**v48 · 21/10/2026** — o número aparece na tela do app, embaixo do título, ao
+**v49 · 09/12/2026** — o número aparece na tela do app, embaixo do título, ao
 lado do aviso de modo offline. É por ele que se sabe, olhando o celular, se o
 aparelho já carregou o código novo.
 
@@ -26,6 +26,7 @@ versão em campo; sem o `CACHE` o arquivo novo nem chega ao aparelho.
 
 | Versão | Data | O que mudou |
 |---|---|---|
+| v49 | 09/12/2026 | **Foto da galeria que não abria ("The source image could not be decoded").** A leitura agora tenta 4 caminhos (com EXIF, sem EXIF, pelo navegador, reduzida) e, se nenhum abre, diz o motivo: HEIC/"alta eficiência", foto só na nuvem, RAW, JPEG corrompido/grande demais. **Fila do Dropbox:** tenta enviar ao abrir o app; uma foto com erro não trava mais as outras; botões **Enviar agora** e **Salvar cópia no celular** (grava as fotos da fila em Downloads sem tirá-las da fila); mostra o último erro; pede ao navegador armazenamento persistente para a fila. |
 | v48 | 21/10/2026 | **Foto nivelada pelo sensor.** Com o celular torto (ex.: 20° inclinado), a foto gravada sai no prumo: na hora do disparo a inclinação que sobra além de 0°/90°/180°/270° é desfeita e a foto é recortada no maior retângulo reto de mesma proporção (sem borda preta, sem esticar pixel — quanto mais torto, mais recorte). O lado da foto passa a ser o quadrante mais próximo da inclinação real no disparo. Card e carimbo são desenhados depois, retos. Celular apontado para o chão ou sem sensor: sai como antes, sem nivelar. Só na câmera (a galeria não tem a leitura do sensor). |
 | v47 | 21/10/2026 | **Card e carimbo giram pelo sensor do celular, como nas câmeras de campo.** A tela pode ficar em pé (rotação automática desligada ou app instalado): ao deitar o celular, o card e o carimbo giram na hora e a foto é gravada deitada, com os dois na horizontal; ao voltar em pé, voltam. No iPhone o sensor pede autorização na primeira vez que a câmera abre; sem sensor vale o giro da tela. Com **Interno** marcado continua valendo a foto em paisagem. **Carimbo passa para o canto inferior esquerdo**, com as linhas alinhadas à esquerda (do lado direito continuam alinhadas à direita); todo aparelho volta a esse canto uma vez. **"PALA" vira "PÁ"** no carimbo (português): **WTG: 54 PÁ C 0737-M2**. Vale na câmera ao vivo, na foto gravada e na foto da galeria. |
 | v46 | 15/10/2026 | **Carimbo com Parque, WTG e Pala, no padrão das câmeras de campo do cliente.** Três linhas, alinhadas à direita: **14/10/2026 9:50 a.m.** / **PE.PUNTA LOMITAS** / **WTG: 54 PALA C 0737-M2**. Parque, Torre (WTG) e N/S Blade são lidos do formulário na hora, em maiúsculas; campo vazio some; linha muito comprida é cortada com …. A hora sai em 12 h, sem segundos. Vale na câmera ao vivo, na foto gravada e na foto da galeria. |
