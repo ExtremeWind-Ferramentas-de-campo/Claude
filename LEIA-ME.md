@@ -2,6 +2,16 @@
 
 ## Histórico de versões
 
+### v1.3.1 — 10/12/2026 — Cópia do RDO.gs igual à do editor (regra por técnico retirada)
+
+- A regra "cada técnico só pode estar em 1 RDO por dia" (`conflitoTecnicosDoDia`) foi
+  **retirada em 01/12/2026** (atualização 4 daquele dia), mas a cópia do `RDO.gs` neste
+  repositório ainda tinha a regra. Agora a cópia é igual ao Apps Script publicado.
+- Vale só **1 RDO por parque (equipe) por dia**: o mesmo técnico pode estar em RDOs de
+  equipes diferentes no mesmo dia. A seção de 01/12 mais abaixo que fala da regra por
+  técnico vale só até essa mudança.
+- Nada muda no Apps Script nem no site.
+
 ### v1.3.0 — 10/12/2026 — RDO: aviso de data estranha e de RDO que será substituído
 
 - **Aviso antes de enviar (`rdo/index.html`):** ao tocar em Enviar, depois das validações,

@@ -100,19 +100,6 @@ function enviarRdo(dados) {
           o RDO antigo continua inteiro em vez de sumir pela metade. */
     var ant = acharRdoAnterior(props, matLogin, dados);
 
-    /* 01/12/2026: cada técnico só pode estar em 1 RDO por dia. Confere ANTES de
-       gravar qualquer coisa; o RDO que este envio substitui não conta. */
-    var conf = conflitoTecnicosDoDia(props, dados, ant);
-    if (conf.length) {
-      return {
-        ok: false, conflito: true,
-        erro: 'Cada técnico só pode estar em 1 RDO por dia. Já estão em outro RDO de '
-          + dataBr(normData(dados.data_exp)) + ': '
-          + conf.map(function (c) { return c.nome + ' (mat. ' + c.mat + ')' + (c.parque ? ' — ' + c.parque : ''); }).join('; ')
-          + '. Tire esses nomes da equipe e envie de novo.'
-      };
-    }
-
     /* 2) gera e sobe o PDF (mesmo nome = sobrescreve o do dia) */
     pdfBlob = gerarPdf(dados, id);
     linkPdf = uploadDropbox(pdfBlob, dados, id, props, matLogin);
@@ -919,51 +906,6 @@ function acharRdoAnterior(props, matLogin, dados) {
     }
   }
   return { ids: ids, caminhos: caminhos };
-}
-
-/**
- * 01/12/2026 — Técnicos deste envio que JÁ estão em outro RDO do mesmo dia
- * (coluna Matriculas da aba Relatorios). Os RDOs que este envio substitui
- * (ant.ids: mesma equipe + data, ou mesmo técnico logado + data) não contam.
- * Devolve [{ mat, nome, parque }]; [] = pode gravar.
- */
-function conflitoTecnicosDoDia(props, dados, ant) {
-  var data = normData(dados.data_exp);
-  if (!data) return [];
-  var meus = {};
-  normEquipe(dados.tecnicos).forEach(function (t) {
-    var m = normMat(t.mat);
-    if (m && !meus[m]) meus[m] = t.nome || m;
-  });
-  if (!Object.keys(meus).length) return [];
-
-  var ss = SpreadsheetApp.openById(props.getProperty('SHEET_ID'));
-  var rel = acharAbaFlex(ss, 'Relatorios');
-  if (!rel || rel.getLastRow() < 2) return [];
-  var iData = idxCabFlex(rel, 'Data_exp');
-  var iMats = idxCabFlex(rel, 'Matriculas');
-  var iParq = idxCabFlex(rel, 'Parque');
-  if (iData < 0 || iMats < 0) {
-    Logger.log('conflitoTecnicosDoDia: cabeçalhos Data_exp/Matriculas não encontrados — regra não conferida');
-    return [];
-  }
-
-  var subst = {};
-  ((ant && ant.ids) || []).forEach(function (i) { subst[String(i).trim()] = true; });
-  var v = rel.getDataRange().getValues();
-  var out = [], visto = {};
-  for (var r = 1; r < v.length; r++) {
-    var id = String(v[r][0]).trim();
-    if (!id || subst[id] || normData(v[r][iData]) !== data) continue;
-    String(v[r][iMats] == null ? '' : v[r][iMats]).split(/[^0-9]+/).forEach(function (x) {
-      var m = normMat(x);
-      if (m && meus[m] && !visto[m]) {
-        visto[m] = true;
-        out.push({ mat: m, nome: meus[m], parque: iParq >= 0 ? String(v[r][iParq] || '') : '' });
-      }
-    });
-  }
-  return out;
 }
 
 /** Apaga das três abas as linhas dos IDs achados por acharRdoAnterior. */
