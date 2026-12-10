@@ -2735,11 +2735,65 @@ function mostrarSucesso(d,resp,pendente){
           <div style="margin-bottom:12px;"><span style="color:var(--muted);font-size:12px;">Líder da equipe</span><br><b style="color:var(--azul-escuro);">${d.tecnicos[0]?(d.tecnicos[0].mat?`${d.tecnicos[0].nome} — ${d.tecnicos[0].mat}`:d.tecnicos[0].nome):'—'}</b></div>
           <div><span style="color:var(--muted);font-size:12px;">Preenchido em</span><br><b style="color:var(--azul-escuro);">${d.registrado||'—'}</b></div>
         </div>
+        ${resp&&resp.substituiu?`<div style="margin-top:14px;text-align:left;background:#FEF3C7;border:1px solid #F59E0B;color:#78350F;border-radius:10px;padding:10px 12px;font-size:14px;">⚠️ Este RDO <b>substituiu</b> o que já existia de ${escHtml(brData(d.data_exp))}. O anterior foi apagado.</div>`:''}
         ${linkDownload(resp)}
         ${avisoEmail(d,resp)}
         <button class="btn btn-primary" style="margin-top:10px;width:100%;" onclick="location.reload()">Novo relatório</button>
       </div>
     </div>`;
+}
+
+/* ---------- 10/12/2026: avisos antes de enviar ----------
+   Data estranha (futuro, 2+ dias atrás, domingo) e RDO que este envio vai
+   SUBSTITUIR (mesmo parque + data, ou mesmo técnico + data — ver RDO.gs).
+   Não bloqueia: o técnico corrige (Cancelar) ou envia ciente (OK). */
+const DIAS_SEMANA=['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'];
+function isoLocal(dt){ return dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0'); }
+function avisosDeData(iso){
+  const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso||''); if(!m) return [];
+  const dia=new Date(+m[1],+m[2]-1,+m[3]);
+  const hoje=new Date(); hoje.setHours(0,0,0,0);
+  const atras=Math.round((hoje-dia)/86400000);
+  const txt=brData(iso)+' ('+DIAS_SEMANA[dia.getDay()]+')';
+  const av=[];
+  if(atras<0) av.push('A data do expediente é '+txt+', que ainda NÃO CHEGOU (data no futuro).');
+  else if(atras>=2) av.push('A data do expediente é '+txt+', de '+atras+' dias atrás. Confira se a data está certa.');
+  if(atras>=0 && atras<2 && dia.getDay()===0) av.push('A data do expediente é um DOMINGO ('+brData(iso)+').');
+  return av;
+}
+async function rdosQueSeraoSubstituidos(d){
+  if(!ENDPOINT || !SESSAO || !navigator.onLine) return null;
+  const url=ENDPOINT+(ENDPOINT.indexOf('?')>=0?'&':'?')+'acao=rdoExistente&token='+encodeURIComponent(SESSAO.token)
+    +'&data_exp='+encodeURIComponent(d.data_exp)+'&parque='+encodeURIComponent(d.parque_rdo||d.parque||'');
+  let r=null;
+  try{
+    const ctl=('AbortController' in window)?new AbortController():null;
+    const t=ctl?setTimeout(()=>ctl.abort(),12000):0;
+    const res=await fetch(url,{method:'GET',signal:ctl?ctl.signal:undefined});
+    clearTimeout(t);
+    r=JSON.parse(await res.text());
+  }catch(_){ r=await projetoJsonp(url); }
+  return (r && r.ok && Array.isArray(r.existentes)) ? r.existentes : null;
+}
+async function confirmarAvisosEnvio(d){
+  const av=avisosDeData(d.data_exp);
+  const existentes=await rdosQueSeraoSubstituidos(d);
+  if(existentes===null){
+    av.push('Não foi possível conferir se já existe RDO de '+brData(d.data_exp)+' deste projeto. Se existir, ele será SUBSTITUÍDO por este.');
+  }else{
+    existentes.forEach(x=>{
+      const quem=(x.nome||'matrícula '+(x.mat||'?'))+(x.mat&&x.nome?' ('+x.mat+')':'');
+      const quando=x.registrado?' em '+x.registrado:'';
+      av.push(x.mesmoParque
+        ? 'JÁ EXISTE um RDO de '+brData(d.data_exp)+' do projeto '+(x.parque||'')+', enviado por '+quem+quando
+          +'. Se você enviar, ele será APAGADO e substituído por este (atividades, técnicos e PDF).'
+        : 'Você já enviou um RDO de '+brData(d.data_exp)+' no projeto '+(x.parque||'')+quando
+          +'. Se enviar este, aquele será APAGADO.');
+    });
+  }
+  if(!av.length) return true;
+  return confirm('ATENÇÃO — confira antes de enviar\n\n• '+av.join('\n\n• ')
+    +'\n\nCancelar = voltar e corrigir.\nOK = enviar mesmo assim, ciente do aviso acima.');
 }
 
 btnEnviar.onclick=async ()=>{
@@ -2882,6 +2936,10 @@ btnEnviar.onclick=async ()=>{
 
   const labelOriginal=btnEnviar.textContent;
   btnEnviar.disabled=true;
+  btnEnviar.textContent='Conferindo…';
+  let seguir=false;
+  try{ seguir=await confirmarAvisosEnvio(d); }catch(_){ seguir=confirm('Não foi possível conferir a data e os RDOs já enviados. Enviar mesmo assim?'); }
+  if(!seguir){ btnEnviar.disabled=false; btnEnviar.textContent=labelOriginal; return; }
   btnEnviar.textContent='Enviando…';
 
   try{

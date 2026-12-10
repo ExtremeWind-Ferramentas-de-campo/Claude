@@ -80,6 +80,7 @@ function doPost(e) {
 
     /* --- projeto do técnico (aba SUPERVISORES): valida o token lá dentro --- */
     if (dados.acao === 'projeto') return resposta(projetoDaSessao(dados));
+    if (dados.acao === 'rdoExistente') return resposta(rdoExistente(dados));   /* 10/12/2026: RdoAviso.gs */
 
     /* --- Report diário de EHS (ReportEHS.gs; valida o token lá dentro) --- */
     if (dados.acao === 'reportEhs') return resposta(enviarReportEhs(dados));
@@ -143,6 +144,14 @@ function doGet(e) {
     try { rv = verificarMatricula({ c4: p.c4, hash: p.hash }); }
     catch (e10) { rv = { ok: false, erro: String(e10) }; }
     return saida(rv, p.callback);
+  }
+
+  /* 10/12/2026: aviso antes de enviar o RDO (RdoAviso.gs) */
+  if (p.acao === 'rdoExistente') {
+    var rre;
+    try { rre = rdoExistente({ token: p.token, data_exp: p.data_exp, parque: p.parque }); }
+    catch (e12) { rre = { ok: false, erro: String(e12) }; }
+    return saida(rre, p.callback);
   }
 
   /* plano B do projeto (RDO e Report EHS) */
@@ -887,7 +896,7 @@ function projetoDaMatricula(mat, hoje) {
   ativos.sort(function (a, b) {
     return String(b.inicio || '').localeCompare(String(a.inicio || '')) || (b.linha - a.linha);
   });
-  var p = ativos[0];
+  var p = comEquipeTemporaria(ativos[0]);   /* 10/12/2026: EquipeTemporaria.gs */
 
   var nomes = {};
   function encherNomes() {
@@ -923,7 +932,7 @@ function projetoDaMatricula(mat, hoje) {
 function resumoProjetos(lista) {
   var hoje = hojeIso();
   var clientes = [], parques = {}, supervisores = [], equipes = {}, vc = {}, vs = {};
-  (lista || []).forEach(function (p) {
+  projetosComTemporarios(lista || []).forEach(function (p) {   /* 10/12/2026: EquipeTemporaria.gs */
     if (!projetoAtivo(p, hoje)) return;
     if (p.cliente && !vc[p.cliente]) { vc[p.cliente] = 1; clientes.push(p.cliente); }
     if (p.cliente) {

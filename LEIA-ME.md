@@ -2,6 +2,27 @@
 
 ## Histórico de versões
 
+### v1.3.0 — 10/12/2026 — RDO: aviso de data estranha e de RDO que será substituído
+
+- **Aviso antes de enviar (`rdo/index.html`):** ao tocar em Enviar, depois das validações,
+  o formulário confere e avisa num único quadro:
+  - data do expediente **no futuro**, de **2 dias atrás ou mais**, ou **domingo** (hoje/ontem);
+  - **RDO que este envio vai apagar e substituir** (mesmo projeto + data, com quem enviou e
+    quando; ou o mesmo técnico + data em outro projeto);
+  - se não der para conferir (sem internet), avisa que um RDO existente seria substituído.
+  Cancelar = voltar e corrigir; OK = enviar ciente. Não bloqueia o envio.
+- **Tela de sucesso:** quando o envio substituiu um RDO, mostra o aviso em amarelo.
+- **Apps Script (`EW-Apps-Script-RDO/`):**
+  - `RdoAviso.gs` (novo): ação `rdoExistente` (só leitura da aba Relatorios) + 2 linhas no
+    `Code.gs` (doPost e doGet).
+  - `RDO.gs`: coluna **Sobrescrito** (Sim/Não) no fim da aba Relatorios, para contar os RDOs
+    refeitos. Linhas antigas ficam em branco.
+  - `EquipeTemporaria.gs` (novo): aba EQUIPE_TEMPORARIA no Banco de inputs inclui um técnico
+    numa equipe até um horário e se desfaz sozinha + 2 linhas no `Code.gs`.
+- **Ordem de instalação:** primeiro o Apps Script (RdoAviso.gs + Nova versão), depois o
+  GitHub. Com o site novo e o Apps Script antigo, todo envio mostraria "não foi possível
+  conferir".
+
 ### v1.2.1 — 09/12/2026 — Projeto em atraso continua nas listas até ser concluído
 
 - **Problema:** o TUCANO 2 (previsão de término 08/12) sumiu da lista de parques do

@@ -118,7 +118,7 @@ function enviarRdo(dados) {
     linkPdf = uploadDropbox(pdfBlob, dados, id, props, matLogin);
 
     /* 3) grava as linhas novas */
-    gravou = gravarSheets(dados, id, linkPdf, props, matLogin);
+    gravou = gravarSheets(dados, id, linkPdf, props, matLogin, ant.ids.length > 0);
 
     /* 4) agora sim apaga o anterior nas três abas, e os PDFs dele que não
           foram sobrescritos (outro técnico, ou parque trocado) */
@@ -700,7 +700,7 @@ function uploadDropbox(blob, dados, id, props, matLogin) {
 
 /* ===================== SHEETS ===================== */
 
-function gravarSheets(dados, id, linkPdf, props, matLogin) {
+function gravarSheets(dados, id, linkPdf, props, matLogin, sobrescreveu) {
   var ss = SpreadsheetApp.openById(props.getProperty('SHEET_ID'));
 
   function na(v) {
@@ -744,6 +744,20 @@ function gravarSheets(dados, id, linkPdf, props, matLogin) {
   }
   var celCab = rel.getRange(1, linhaRel.length);
   if (!String(celCab.getValue() || '').trim()) celCab.setValue('Dano').setFontWeight('bold');
+
+  /* 10/12/2026: coluna "Sobrescrito" = este envio substituiu um RDO anterior
+     (mesmo parque + data, ou mesmo técnico + data)? "Sim" / "Não".
+     Achada pelo CABEÇALHO; não existindo, é criada depois da última coluna
+     usada (nunca desloca as que já existem). Linhas antigas ficam em branco:
+     o RDO substituído é apagado, então não há como saber o passado. */
+  var iSob = idxCabFlex(rel, 'Sobrescrito');
+  if (iSob < 0) {
+    iSob = Math.max(rel.getLastColumn(), linhaRel.length);
+    if (rel.getMaxColumns() < iSob + 1) rel.insertColumnsAfter(rel.getMaxColumns(), iSob + 1 - rel.getMaxColumns());
+    rel.getRange(1, iSob + 1).setValue('Sobrescrito').setFontWeight('bold');
+  }
+  while (linhaRel.length < iSob) linhaRel.push('');
+  linhaRel[iSob] = sobrescreveu ? 'Sim' : 'Não';
 
   /* --- Funcionarios: formato longo, 1 linha por técnico --- */
   var linhasFun = equipe.map(function (t) {
