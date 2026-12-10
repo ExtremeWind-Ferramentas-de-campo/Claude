@@ -2,6 +2,24 @@
 
 ## Histórico de versões
 
+### v1.4.0 — 10/12/2026 — RDO: lembrete de reparo que ficou parado
+
+- **Problema:** o técnico começa um reparo numa blade, para no meio para atender outro
+  mais urgente e, quando volta, não lembra como estava.
+- **No RDO (`rdo/index.html`), card "Local e máquina":**
+  - lista recolhida **"🔧 Reparos em aberto neste projeto (N)"**: turbina, blade, tipo de
+    reparo, avanço, último RDO, há quantos dias está parado e a próxima atividade planejada;
+  - ao digitar uma **turbina + blade** de um reparo que ficou em andamento, aparece o
+    lembrete: avanço dia a dia, próxima atividade planejada e o que foi feito no último dia
+    (com as observações). Reparo já finalizado mostra só um aviso verde; 100% sem
+    "finalizado" marcado avisa que faltou marcar.
+  - **É só lembrete: nada vai para o RDO** e o técnico não marca nada a mais.
+- **Apps Script:** `ReparosAbertos.gs` (novo), ação `reparosAbertos` (só leitura das abas
+  Relatorios e Atividades), + 2 trechos no `Code.gs` (doPost e doGet). Projeto = parque sem o
+  número da equipe (TUCANO 1 e 2 juntos); turbina/blade comparadas sem "T", espaço e traço;
+  últimos 60 dias; Stand by/Feriado não contam como progresso.
+- **Ordem:** primeiro o Apps Script, depois o GitHub.
+
 ### v1.3.1 — 10/12/2026 — Cópia do RDO.gs igual à do editor (regra por técnico retirada)
 
 - A regra "cada técnico só pode estar em 1 RDO por dia" (`conflitoTecnicosDoDia`) foi

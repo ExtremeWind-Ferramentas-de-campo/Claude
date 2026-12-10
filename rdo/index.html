@@ -366,6 +366,8 @@
         <label class="req">Local de atividade</label>
         <div class="chips" id="local"></div>
       </div>
+      <!-- 10/12/2026: reparos em aberto do projeto (só lembrete, não vai para o RDO) -->
+      <div id="raLista"></div>
       <div class="row">
         <div class="field">
           <label class="req">Turbina (WTG)</label>
@@ -387,6 +389,7 @@
         <button type="button" class="btn btn-add btn-multi" id="addDano">+ Adicionar dano</button>
       </div>
       <div class="hint" style="margin:-4px 0 14px;font-weight:600;">Turbina (WTG), Blade e Dano são obrigatórios. Se algum deles não se aplica à atividade, preencha com o número 0.</div>
+      <div id="raLembrete"></div>
       <div id="camposSiemens" style="display:none;">
         <div class="hint" id="hintSemParada" hidden style="margin-bottom:8px;"></div>
         <div class="row">
@@ -2742,6 +2745,91 @@ function mostrarSucesso(d,resp,pendente){
       </div>
     </div>`;
 }
+
+/* ---------- 10/12/2026: reparos em aberto (lembrete do progresso) ----------
+   O histórico vem dos RDOs já enviados (ação reparosAbertos, ReparosAbertos.gs),
+   por turbina + blade, nos últimos 60 dias do projeto. É SÓ lembrete: nada
+   disto vai para o RDO. Atualiza sozinho quando muda o projeto ou a turbina/blade. */
+const RA={parque:null,itens:[],assin:''};
+function raChave(v){
+  let s=String(v==null?'':v).toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(/^T\d+$/.test(s)) s=s.slice(1);
+  return s.replace(/^0+(?=\d)/,'');
+}
+function raPartes(txt){ return String(txt||'').split(/\s*\/\s*/).map(s=>s.trim()).filter(Boolean); }
+function raData(iso){ return iso?String(iso).slice(8,10)+'/'+String(iso).slice(5,7):'—'; }
+function raHa(n){ return n<=0?'hoje':(n===1?'há 1 dia':'há '+n+' dias'); }
+async function raCarregar(parque){
+  RA.parque=parque; RA.itens=[]; raRender(true);
+  if(!parque || !ENDPOINT || !SESSAO || !navigator.onLine) return;
+  const url=ENDPOINT+(ENDPOINT.indexOf('?')>=0?'&':'?')+'acao=reparosAbertos&token='+encodeURIComponent(SESSAO.token)
+    +'&parque='+encodeURIComponent(parque);
+  let r=null;
+  try{ const res=await fetch(url,{method:'GET'}); r=JSON.parse(await res.text()); }
+  catch(_){ r=await projetoJsonp(url); }
+  if(RA.parque!==parque) return;            /* trocou de projeto no meio */
+  /* falhou (sem sinal, servidor lento): tenta de novo em 30 s */
+  if(!(r&&r.ok)) setTimeout(()=>{ if(RA.parque===parque) RA.parque=null; },30000);
+  RA.itens=(r&&r.ok&&Array.isArray(r.itens))?r.itens:[];
+  raRender(true);
+}
+function raLinhaItem(it){
+  return '<b>WTG '+escHtml(it.turbina)+' · Blade '+escHtml(it.blade)+'</b>'
+    +(it.dano&&it.dano!=='0'?' · Dano '+escHtml(it.dano):'')
+    +' — '+escHtml(it.tipo||'—')+' — <b>'+escHtml(it.avanco||'0')+'%</b>';
+}
+function raRender(lista){
+  const abertos=RA.itens.filter(i=>!i.finalizado);
+  if(lista){
+    const el=document.getElementById('raLista');
+    if(el) el.innerHTML=!abertos.length?'':
+      '<details style="margin:0 0 14px;border:1px solid #F59E0B;border-radius:10px;background:#FFFBEB;color:#78350F;padding:8px 12px;">'
+      +'<summary style="cursor:pointer;font-weight:700;">🔧 Reparos em aberto neste projeto ('+abertos.length+')</summary>'
+      +'<div style="font-size:13px;margin-top:6px;">'+abertos.map(it=>
+        '<div style="padding:6px 0;border-top:1px dashed #FCD34D;">'+raLinhaItem(it)
+        +'<br><small>Último RDO '+raData(it.data)+' ('+escHtml(it.parque||'')+') · parado '+raHa(it.dias)
+        +(it.proxima&&it.proxima!=='N/A'?' · próxima: '+escHtml(it.proxima):'')+'</small></div>').join('')
+      +'<div style="margin-top:6px;font-size:12px;opacity:.8;">Montado a partir dos RDOs enviados (últimos 60 dias). Só lembrete: não vai para o RDO.</div>'
+      +'</div></details>';
+  }
+  /* lembrete da turbina/blade que está no formulário */
+  const box=document.getElementById('raLembrete'); if(!box) return;
+  const turbs=raPartes(lerMulti('turbina')).map(raChave).filter(t=>t&&t!=='0');
+  const blades=raPartes(lerMulti('blade')).map(raChave).filter(Boolean);
+  let achados=[];
+  if(turbs.length){
+    achados=RA.itens.filter(it=>{
+      const [t,b]=String(it.chave).split('|');
+      if(turbs.indexOf(t)<0) return false;
+      return blades.length ? blades.indexOf(b)>=0 : !it.finalizado;   /* sem blade: só os abertos da turbina */
+    });
+  }
+  box.innerHTML=achados.map(it=>{
+    if(it.finalizado){
+      return '<div style="margin:0 0 12px;border:1px solid #86EFAC;background:#F0FDF4;color:#14532D;border-radius:10px;padding:8px 12px;font-size:13px;">✓ '
+        +raLinhaItem(it)+(it.semMarcar?' — chegou a 100% em '+raData(it.data)+', mas <b>não foi marcado como finalizado</b>.'
+          :' — finalizado em '+raData(it.data)+'.')+'</div>';
+    }
+    const hist=(it.historico||[]).map(h=>raData(h.data)+' '+escHtml(h.avanco||'0')+'%').join(' → ');
+    const atv=(it.atividades||[]).map(a=>'<li>'+(a.ini?escHtml(a.ini)+' ':'')+escHtml(a.tipo)+(a.obs?' — <i>'+escHtml(a.obs)+'</i>':'')+'</li>').join('');
+    return '<div style="margin:0 0 12px;border:2px solid #F59E0B;background:#FFFBEB;color:#78350F;border-radius:10px;padding:10px 12px;font-size:13.5px;line-height:1.45;">'
+      +'<div style="font-weight:700;font-size:14.5px;margin-bottom:4px;">🔔 Você está voltando a um reparo que ficou em andamento</div>'
+      +raLinhaItem(it)+'<br>'
+      +'Último RDO: <b>'+raData(it.data)+'</b> ('+escHtml(it.parque||'')+(it.quem?', '+escHtml(it.quem):'')+') — '+raHa(it.dias)+'<br>'
+      +(it.proxima&&it.proxima!=='N/A'?'Próxima atividade planejada: <b>'+escHtml(it.proxima)+'</b><br>':'')
+      +(hist?'Avanço: '+hist+'<br>':'')
+      +(atv?'<div style="margin-top:4px;">O que foi feito no último dia:</div><ul style="margin:2px 0 0 18px;padding:0;">'+atv+'</ul>':'')
+      +'<div style="margin-top:6px;font-size:12px;opacity:.8;">Só lembrete — nada disto vai para o RDO.</div></div>';
+  }).join('');
+}
+setInterval(()=>{
+  try{
+    const pq=(typeof selParque!=='undefined'&&selParque)?selParque.value:'';
+    if(pq!==RA.parque){ raCarregar(pq); return; }
+    const assin=lerMulti('turbina')+'|'+lerMulti('blade');
+    if(assin!==RA.assin){ RA.assin=assin; raRender(false); }
+  }catch(_){}
+},1500);
 
 /* ---------- 10/12/2026: avisos antes de enviar ----------
    Data estranha (futuro, 2+ dias atrás, domingo) e RDO que este envio vai

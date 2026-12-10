@@ -81,6 +81,7 @@ function doPost(e) {
     /* --- projeto do técnico (aba SUPERVISORES): valida o token lá dentro --- */
     if (dados.acao === 'projeto') return resposta(projetoDaSessao(dados));
     if (dados.acao === 'rdoExistente') return resposta(rdoExistente(dados));   /* 10/12/2026: RdoAviso.gs */
+    if (dados.acao === 'reparosAbertos') return resposta(reparosAbertos(dados));   /* 10/12/2026: ReparosAbertos.gs */
 
     /* --- Report diário de EHS (ReportEHS.gs; valida o token lá dentro) --- */
     if (dados.acao === 'reportEhs') return resposta(enviarReportEhs(dados));
@@ -152,6 +153,14 @@ function doGet(e) {
     try { rre = rdoExistente({ token: p.token, data_exp: p.data_exp, parque: p.parque }); }
     catch (e12) { rre = { ok: false, erro: String(e12) }; }
     return saida(rre, p.callback);
+  }
+
+  /* 10/12/2026: reparos em aberto do projeto (ReparosAbertos.gs) */
+  if (p.acao === 'reparosAbertos') {
+    var rra;
+    try { rra = reparosAbertos({ token: p.token, parque: p.parque }); }
+    catch (e13) { rra = { ok: false, erro: String(e13) }; }
+    return saida(rra, p.callback);
   }
 
   /* plano B do projeto (RDO e Report EHS) */
