@@ -597,9 +597,17 @@ function sitHtml(l){
   const t = sitTxtPdf(l);
   return t ? '<span class="sit sit-ext">' + esc(t) + '</span>' : '';
 }
+/* quantidade que ainda está em campo: entregue menos devolvido/repassado/extraviado/avariado (sem número = a linha toda) */
+function qtdCampo(l){
+  const tot = Number(l[4]) || 0, s = sitsDaLinha(l);
+  if(!s.length) return tot;
+  const saiu = s.reduce((a, x) => a + (Number(x[1]) > 0 ? Number(x[1]) : tot), 0);
+  return Math.max(0, tot - saiu);
+}
 function sitTxtPdf(l){
   const tot = Number(l[4]) || 0;
-  return sitsDaLinha(l).map(x => (SIT_NOME[x[0]] || x[0]).toUpperCase() + (tot > 1 && Number(x[1]) < tot ? ' (' + x[1] + ')' : '') + (x[2] ? ' EM ' + x[2] : '')).join(' | ');
+  const t = sitsDaLinha(l).map(x => (SIT_NOME[x[0]] || x[0]).toUpperCase() + (tot > 1 && Number(x[1]) < tot ? ' (' + x[1] + ')' : '') + (x[2] ? ' EM ' + x[2] : '')).join(' | ');
+  return t && qtdCampo(l) !== tot ? t + ' · ENTREGUE ' + tot : t;
 }
 /* aba Extraviados e Avariados: também os itens marcados no app do almoxarifado nas requisições */
 function renderExtApp(){
@@ -664,7 +672,7 @@ function renderRequisicoes(){
 
 function folhaHtml(q){
   const linhas = (q.linhas || []).map(l => '<tr><td>' + esc(l[0]) + '</td><td class="c-id">' + esc(l[1]) + '</td><td class="c-desc">' + esc(l[2])
-    + sitHtml(l) + '</td><td class="c-id">' + esc(l[3]) + '</td><td class="c-qtd">' + esc(l[4]) + '</td></tr>').join('');
+    + sitHtml(l) + '</td><td class="c-id">' + esc(l[3]) + '</td><td class="c-qtd">' + esc(qtdCampo(l)) + '</td></tr>').join('');
   const pend = (q.pend || []).length ? '<p style="margin:10px 0 4px;font-weight:800">Solicitado e não entregue (pendente)</p><div class="tabela"><table><thead><tr><th>ID</th><th>DESCRIÇÃO</th><th>QTD</th></tr></thead><tbody>'
     + q.pend.map(p => '<tr><td class="c-id">' + esc(p[0] || 'sem ID') + '</td><td class="c-desc">' + esc(p[1]) + '</td><td class="c-qtd">' + esc(p[2]) + '</td></tr>').join('') + '</tbody></table></div>' : '';
   return '<div class="rq-folha"><div class="rq-kv">'
@@ -695,7 +703,7 @@ function pdfRequisicao(q, assin){
     startY: 46, margin:{ left:M, right:M }, theme:'grid',
     head: [['CLASSIFICAÇÃO','ID','DESCRIÇÃO','Nº DE SÉRIE','Qtd']],
     /* item que já saiu de campo: aviso embaixo da descrição (ex.: DEVOLVIDO EM 23/11/2026), linha em vermelho */
-    body: (q.linhas || []).map(l => { const t = sitTxtPdf(l); return [l[0], l[1], t ? l[2] + '\n' + t : l[2], l[3], String(l[4])]; }),
+    body: (q.linhas || []).map(l => { const t = sitTxtPdf(l); return [l[0], l[1], t ? l[2] + '\n' + t : l[2], l[3], String(qtdCampo(l))]; }),
     didParseCell: c => { if(c.section === 'body' && sitTxtPdf((q.linhas || [])[c.row.index] || [])) c.cell.styles.textColor = [180,35,24]; },
     styles:{ font:'helvetica', fontSize:8, cellPadding:1.4, textColor:20, lineColor:[160,170,178], lineWidth:0.2 },
     headStyles:{ fillColor:[221,230,236], textColor:20, fontStyle:'bold' },
