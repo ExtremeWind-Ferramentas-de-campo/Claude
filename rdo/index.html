@@ -516,7 +516,7 @@ const MIN_JORNADA = {
   'GE':      { 1:564, 2:564, 3:564, 4:564, 5:564 }    /* 08h às 17h24 = 9h24 seg-sex */
 };
 /* Jornada padrão: vale para todo cliente que não tem regra própria acima. */
-const MIN_JORNADA_PADRAO = { 1:570, 2:570, 3:570, 4:570, 5:570 };   /* 9h30 seg-sex */
+const MIN_JORNADA_PADRAO = { 1:564, 2:564, 3:564, 4:564, 5:564 };   /* 9h24 seg-sex */
 const DIA_SEMANA = ['domingo','segunda-feira','terça-feira','quarta-feira',
                     'quinta-feira','sexta-feira','sábado'];
 
@@ -595,7 +595,7 @@ function diaDaSemana(iso){
  */
 /* regra do cliente: nome exato primeiro; senão a 1ª palavra ("NORDEX MX" -> NORDEX).
    Se o contrato do México tiver outra jornada, é só criar a chave 'NORDEX MX' acima.
-   Cliente sem regra própria cai na jornada padrão (MIN_JORNADA_PADRAO, 9h30). */
+   Cliente sem regra própria cai na jornada padrão (MIN_JORNADA_PADRAO, 9h24). */
 function regraJornada(cliente){
   const c=String(cliente||'').trim().toUpperCase();
   if(!c) return null;                         /* sem cliente: outra regra já cobra o campo */
