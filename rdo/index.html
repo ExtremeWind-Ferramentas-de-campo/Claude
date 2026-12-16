@@ -508,11 +508,15 @@ function ehStandBy(nome){ return normTxt(nome).indexOf('stand by')>=0; }
    Minutos do INÍCIO ao FIM do expediente, com o Almoço/Janta DENTRO.
    Índices: 1=segunda ... 5=sexta. Sábado (6) e domingo (0) não têm mínimo.
    Se o RH disser que o intervalo fica FORA, some 60 em cada valor. */
+/* Nova jornada a partir de 16/12/2026 (1h de intervalo, seg-sex):
+   NORDEX e SIEMENS 07h às 16h24 | GE 08h às 17h24  ->  9h24 (564 min) do início ao fim. */
 const MIN_JORNADA = {
-  'NORDEX':  { 1:600, 2:600, 3:600, 4:600, 5:540 },   /* 10h seg-qui, 9h sex */
-  'SIEMENS': { 1:600, 2:600, 3:600, 4:600, 5:540 },
-  'GE':      { 1:588, 2:588, 3:588, 4:588, 5:588 }    /* 9h48 seg-sex */
+  'NORDEX':  { 1:564, 2:564, 3:564, 4:564, 5:564 },   /* 07h às 16h24 = 9h24 seg-sex */
+  'SIEMENS': { 1:564, 2:564, 3:564, 4:564, 5:564 },   /* 07h às 16h24 = 9h24 seg-sex */
+  'GE':      { 1:564, 2:564, 3:564, 4:564, 5:564 }    /* 08h às 17h24 = 9h24 seg-sex */
 };
+/* Jornada padrão: vale para todo cliente que não tem regra própria acima. */
+const MIN_JORNADA_PADRAO = { 1:570, 2:570, 3:570, 4:570, 5:570 };   /* 9h30 seg-sex */
 const DIA_SEMANA = ['domingo','segunda-feira','terça-feira','quarta-feira',
                     'quinta-feira','sexta-feira','sábado'];
 
@@ -590,15 +594,17 @@ function diaDaSemana(iso){
  * Vira mensagem de bloqueio no envio.
  */
 /* regra do cliente: nome exato primeiro; senão a 1ª palavra ("NORDEX MX" -> NORDEX).
-   Se o contrato do México tiver outra jornada, é só criar a chave 'NORDEX MX' acima. */
+   Se o contrato do México tiver outra jornada, é só criar a chave 'NORDEX MX' acima.
+   Cliente sem regra própria cai na jornada padrão (MIN_JORNADA_PADRAO, 9h30). */
 function regraJornada(cliente){
   const c=String(cliente||'').trim().toUpperCase();
+  if(!c) return null;                         /* sem cliente: outra regra já cobra o campo */
   if(MIN_JORNADA[c]) return MIN_JORNADA[c];
-  return MIN_JORNADA[c.split(/\s+/)[0]]||null;
+  return MIN_JORNADA[c.split(/\s+/)[0]]||MIN_JORNADA_PADRAO;
 }
 function checarJornadaMinima(d){
   const regra=regraJornada(d.cliente);
-  if(!regra) return '';                       /* cliente sem regra: não bloqueia */
+  if(!regra) return '';                       /* sem cliente: não bloqueia */
   const dia=diaDaSemana(d.data_exp);
   if(dia===null) return '';
   const min=regra[dia];
