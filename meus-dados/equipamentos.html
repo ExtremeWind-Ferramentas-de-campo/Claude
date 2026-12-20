@@ -609,13 +609,23 @@ function sitTxtPdf(l){
   const t = sitsDaLinha(l).map(x => (SIT_NOME[x[0]] || x[0]).toUpperCase() + (tot > 1 && Number(x[1]) < tot ? ' (' + x[1] + ')' : '') + (x[2] ? ' EM ' + x[2] : '')).join(' | ');
   return t && qtdCampo(l) !== tot ? t + ' · ENTREGUE ' + tot : t;
 }
-/* aba Extraviados e Avariados: também os itens marcados no app do almoxarifado nas requisições */
+/* aba Extraviados e Avariados: também os itens marcados no app do almoxarifado nas requisições.
+   Quando a observação diz de quem era o item ("TÉC. FULANO (…)"), só aparece para essa pessoa. */
+function nomeNorm(n){ return String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z ]+/g, ' ').trim().split(/\s+/).filter(Boolean); }
+function extEhMeu(s){
+  const m = String(s[3] || '').match(/T[ÉE]C\.?\s+([^(\-–|]+?)\s*(\(|$|-|–|\|)/i);
+  if(!m) return true;
+  const dono = nomeNorm(m[1]), eu = nomeNorm((REQS && REQS.nome) || (sessao() || {}).nome);
+  if(!dono.length || !eu.length) return true;
+  const longo = dono.length >= eu.length ? dono : eu, curto = longo === dono ? eu : dono;
+  return longo.join(' ').includes(curto.join(' ')) || (dono[0] === eu[0] && dono[dono.length - 1] === eu[eu.length - 1]);
+}
 function renderExtApp(){
   const alvo = document.getElementById('extApp'), badge = document.getElementById('extBadge');
   if(!alvo || !REQS) return;
   const itens = [];
   (REQS.requisicoes || []).forEach(q => (q.linhas || []).forEach(l => sitsDaLinha(l).forEach(s => {
-    if(s[0] === 'extraviado' || s[0] === 'avariado') itens.push({ q, l, s });
+    if((s[0] === 'extraviado' || s[0] === 'avariado') && extEhMeu(s)) itens.push({ q, l, s });
   })));
   itens.sort((a, b) => String(b.s[2]).split('/').reverse().join('').localeCompare(String(a.s[2]).split('/').reverse().join('')));
   const lista = document.getElementById('extLista');
