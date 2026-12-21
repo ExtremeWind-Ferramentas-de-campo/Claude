@@ -32,6 +32,10 @@ var EI_MAX_FOTO_BYTES = 2500000;
 function checklistEI(dados) {
   var s = cpTecnicoDaSessao(dados);
   if (s.erro) return s.erro;
+  /* v1.9.0: a mesma ação atende o resultado da avaliação e o reenvio da foto
+     recusada (assim o Código.gs não precisa de linha nova). */
+  if (dados.etapa === 'status') return eiStatus(s);
+  if (dados.etapa === 'reenvio') return eiReenvio(s, dados);
   var d = dados.envio || {};
   var sem = String(d.sem || '');
   if (!/^W\d{1,2}$/.test(sem)) return { ok: false, erro: 'Semana inválida.' };
@@ -106,6 +110,124 @@ function checklistEI(dados) {
   }
 }
 
+/* =====================================================================
+ * v1.9.0 — RESULTADO DA AVALIAÇÃO E REENVIO DA FOTO RECUSADA
+ * O Portal (ValidacaoChecklistEI.gs) grava <Wnn>/decisoes.json:
+ *   { mat: { recebidoEm, status APROVADO|REPROVADO, motivo, rodada,
+ *            prazoCorrecao (ISO), prazoPerdido, fotos:[{arquivo, valida, motivo, obs, novo}] } }
+ * Aqui só se escreve <Wnn>/reenvios.json:
+ *   { mat: { recebidoEm, rodada, em, fotos:[{ arquivo, novo }] } }
+ * Reenvio só das fotos recusadas, só até o prazoCorrecao (quarta 14:00).
+ * ===================================================================== */
+
+/* Últimas semanas com envio deste técnico -> o mais recente, com decisão e reenvio. */
+function eiUltimoEnvio(token, props, base, mat) {
+  var raiz = base + '/' + EI_SUBPASTA;
+  var h = eiHeaders(token, props); h['Content-Type'] = 'application/json';
+  var r = UrlFetchApp.fetch('https://api.dropboxapi.com/2/files/list_folder',
+    { method: 'post', headers: h, payload: JSON.stringify({ path: raiz, limit: 500 }), muteHttpExceptions: true });
+  if (r.getResponseCode() === 409) return null;
+  if (r.getResponseCode() !== 200) throw new Error('list ' + r.getResponseCode());
+  /* mais recente primeiro pelo número da semana; perto da virada do ano, W50+ vem antes de W01 */
+  var agoraW = Number(Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'w')) || 1;
+  var peso = function (nome) { var n = Number(nome.slice(1)); return n > agoraW + 2 ? n - 53 : n; };
+  var semanas = (JSON.parse(r.getContentText()).entries || [])
+    .filter(function (x) { return x['.tag'] === 'folder' && /^W\d{1,2}$/i.test(x.name); })
+    .sort(function (a, b) { return peso(b.name) - peso(a.name); })
+    .slice(0, 3);
+  var achado = null;
+  semanas.forEach(function (sw) {
+    var indice = eiBaixarJson(token, props, raiz + '/' + sw.name + '/indice.json') || [];
+    var x = indice.filter(function (i) { return String(i.mat) === String(mat); })[0];
+    if (x && (!achado || String(x.recebidoEm) > String(achado.reg.recebidoEm))) achado = { sem: sw.name, reg: x };
+  });
+  if (!achado) return null;
+  var pastaSem = raiz + '/' + achado.sem;
+  var dec = (eiBaixarJson(token, props, pastaSem + '/decisoes.json') || {})[String(mat)];
+  var ree = (eiBaixarJson(token, props, pastaSem + '/reenvios.json') || {})[String(mat)];
+  achado.decisao = dec && dec.recebidoEm === achado.reg.recebidoEm ? dec : null;
+  achado.reenvio = ree && achado.decisao && ree.recebidoEm === achado.reg.recebidoEm && ree.rodada === achado.decisao.rodada ? ree : null;
+  achado.pastaSem = pastaSem;
+  return achado;
+}
+
+/* Terça 14:00 seguinte ao envio (horário de Brasília, sem horário de verão). */
+function eiPrazoAvaliacao(iso) {
+  var t = new Date(iso).getTime() - 3 * 3600000;          /* "relógio" de Brasília em UTC */
+  var d = new Date(t);
+  var p = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 14, 0, 0);
+  var dias = (2 - new Date(p).getUTCDay() + 7) % 7;
+  p += dias * 86400000;
+  if (p <= t) p += 7 * 86400000;
+  return new Date(p + 3 * 3600000);
+}
+
+function eiStatus(s) {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var token = getDropboxToken(props);
+    var a = eiUltimoEnvio(token, props, eiPastaBase(token, props), s.mat);
+    if (!a) return { ok: true, envio: null };
+    var d = a.decisao, agora = new Date();
+    var prazoAval = eiPrazoAvaliacao(a.reg.recebidoEm);
+    var prazoCorr = d && d.prazoCorrecao ? new Date(d.prazoCorrecao) : new Date(prazoAval.getTime() + 86400000);
+    return {
+      ok: true, agora: agora.toISOString(),
+      envio: { sem: a.sem, data: a.reg.data, recebidoEm: a.reg.recebidoEm, parque: a.reg.parque, qtdFotos: a.reg.qtdFotos },
+      prazoAvaliacao: prazoAval.toISOString(), prazoCorrecao: prazoCorr.toISOString(),
+      decisao: d ? { status: d.status, motivo: d.motivo, rodada: d.rodada || 1, em: d.em, prazoPerdido: !!d.prazoPerdido,
+                     fotos: (d.fotos || []).map(function (f) { return { arquivo: f.arquivo, valida: f.valida, motivo: f.motivo || '', obs: f.obs || '' }; }) } : null,
+      reenvio: a.reenvio ? { em: a.reenvio.em, fotos: a.reenvio.fotos.map(function (f) { return f.arquivo; }) } : null
+    };
+  } catch (e) {
+    return { ok: false, erro: 'Não foi possível consultar agora: ' + e.message };
+  }
+}
+
+/* dados.fotos: [{ arquivo (a foto recusada), dataUrl }] — todas as recusadas, de uma vez. */
+function eiReenvio(s, dados) {
+  var fotos = dados.fotos || [];
+  if (!fotos.length || fotos.length > EI_MAX_FOTOS) return { ok: false, erro: 'Nenhuma foto para reenviar.' };
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) return { ok: false, retentar: true, erro: 'Servidor ocupado. Tente de novo em 1 minuto.' };
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var token = getDropboxToken(props);
+    var a = eiUltimoEnvio(token, props, eiPastaBase(token, props), s.mat);
+    var d = a && a.decisao;
+    if (!d || d.status !== 'REPROVADO') return { ok: false, erro: 'Não há reprovação para corrigir.' };
+    if (String(dados.recebidoEm || '') !== a.reg.recebidoEm) return { ok: false, erro: 'Esta correção é de um envio antigo. Abra a página de novo.' };
+    var agora = new Date();
+    var prazo = d.prazoCorrecao ? new Date(d.prazoCorrecao) : new Date(eiPrazoAvaliacao(a.reg.recebidoEm).getTime() + 86400000);
+    if (agora > prazo) return { ok: false, prazo: true, erro: 'O prazo de correção acabou (' + Utilities.formatDate(prazo, 'America/Sao_Paulo', 'dd/MM HH:mm') + ').' };
+    var recusadas = (d.fotos || []).filter(function (f) { return f.valida === false; }).map(function (f) { return f.arquivo; });
+    var mandadas = fotos.map(function (f) { return String(f.arquivo || ''); });
+    var faltam = recusadas.filter(function (x) { return mandadas.indexOf(x) === -1; });
+    if (faltam.length) return { ok: false, erro: 'Falta foto nova para: ' + faltam.join(', ') };
+    if (mandadas.some(function (x) { return recusadas.indexOf(x) === -1; })) return { ok: false, erro: 'Só as fotos recusadas podem ser reenviadas.' };
+
+    var rodada = d.rodada || 1;
+    var pasta = a.reg.pasta;
+    var lista = [];
+    fotos.forEach(function (f, i) {
+      var bytes = Utilities.base64Decode(String(f.dataUrl || '').replace(/^data:image\/jpeg;base64,/, ''));
+      if (!bytes.length || bytes.length > EI_MAX_FOTO_BYTES) throw new Error('Foto ' + (i + 1) + ' inválida.');
+      var novo = 'R' + rodada + '_' + f.arquivo;
+      eiSubir(token, props, pasta + '/' + novo, bytes, 'overwrite');
+      lista.push({ arquivo: f.arquivo, novo: novo });
+    });
+    var caminho = a.pastaSem + '/reenvios.json';
+    var todos = eiBaixarJson(token, props, caminho) || {};
+    todos[String(s.mat)] = { recebidoEm: a.reg.recebidoEm, rodada: rodada, em: agora.toISOString(), fotos: lista };
+    eiSubir(token, props, caminho, Utilities.newBlob(JSON.stringify(todos, null, 1)).getBytes(), 'overwrite');
+    return { ok: true, em: Utilities.formatDate(agora, 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm'), fotos: lista.length };
+  } catch (e) {
+    return { ok: false, erro: 'Não foi possível gravar agora: ' + e.message };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 /* ---------- Dropbox ---------- */
 function eiPastaBase(token, props) {
   var id = props.getProperty('EI_PASTA') || EI_PASTA_PADRAO;
@@ -151,7 +273,7 @@ function eiAplicarDecisoes(indice, decisoes) {
     var d = decisoes[String(x.mat)];
     var vale = d && d.recebidoEm === x.recebidoEm;
     var c = JSON.parse(JSON.stringify(x));
-    c.status = vale ? d.status : '';
+    c.status = vale ? d.status + (d.prazoPerdido ? ' (prazo perdido)' : '') : '';
     c.motivo = vale ? (d.status === 'REPROVADO' ? d.motivo : '-') : '';
     c.avaliado = !!vale;
     return c;

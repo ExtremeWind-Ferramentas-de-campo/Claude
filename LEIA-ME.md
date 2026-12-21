@@ -2,6 +2,23 @@
 
 ## Histórico de versões
 
+### v1.9.0 — 21/12/2026 — Equipamentos Individuais: resultado da avaliação e correção da foto recusada
+
+- **Página do checklist:** painel no topo com o resultado do último envio — aguardando o
+  Almoxarifado (até terça 14:00), aprovado ("bônus da semana mantido"), reprovado ou prazo perdido
+  ("Você perdeu o prazo de envio e o bônus desta semana").
+- **Reprovado:** mostra cada foto recusada com o motivo, o prazo (quarta 14:00) e quanto falta.
+  O técnico tira de novo **só essas fotos**, com as mesmas travas (foto de hoje, tremida/preta
+  barrada, repetida barrada, igual à foto recusada barrada, carimbo) e reenvia de uma vez.
+- **Card "Equipamentos Individuais"** (Almoxarifado — Segurança): linha de aviso com a pendência,
+  prazo perdido ou aprovado.
+- **Apps Script do RDO (`ChecklistEI.gs`):** a mesma ação `checklistEI` ganhou `etapa: 'status'` e
+  `etapa: 'reenvio'` (o Código.gs não muda). Reenvio só das fotos recusadas e só até o prazo;
+  grava `R<rodada>_<foto>.jpg` na pasta do envio e `Wnn/reenvios.json`. A planilha mostra
+  "REPROVADO (prazo perdido)" quando for o caso.
+- Avaliação, avisos no sino do Portal (técnico, líder e Almoxarifado) e marcação do prazo perdido:
+  Portal v1.31.0.
+
 ### v1.8.0 — 21/12/2026 — Equipamentos Individuais: envio entra sem "aguardando avaliação"
 
 - O envio grava Status e Motivo **em branco**. A avaliação é feita pelo Almoxarifado na aba

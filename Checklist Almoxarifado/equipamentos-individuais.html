@@ -79,6 +79,7 @@
   .foto img{width:104px;height:104px;object-fit:cover;border-radius:10px;border:1px solid var(--line);cursor:zoom-in;flex:none}
   .ok-txt{color:var(--cor-forte);font-weight:700;font-size:13px}
   .msg{font-size:13px;margin-top:8px;border-radius:10px;padding:8px 10px;line-height:1.4}
+  .pendp{border-left:5px solid #2f6fb0}.pendp.nok{border-left-color:#c0392b;background:#fff4f2}.pendp.ok{border-left-color:#1d7a4b;background:#effaf3}.pendp > div{font-size:13.5px;margin-top:4px;line-height:1.45}
   .msg.erro{background:#fbe5e2;color:var(--erro)}.msg.aviso{background:#fff1dc;color:#7a4306}.msg.info{background:#e8f1fb;color:#174a7c}
   .naoTenho{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
   .fim{position:sticky;bottom:0;background:rgba(255,255,255,.97);border-top:1px solid var(--line);padding:10px 12px;margin:12px -12px 0}
@@ -236,7 +237,8 @@ function analisar(img){
   return { media: soma / (W * H), foco: s2 / n - (s1 / n) * (s1 / n), hash: v.map(x => x > m ? 1 : 0).join('') };
 }
 function difer(a, b){ let n = 0; for(let i = 0; i < a.length; i++) if(a[i] !== b[i]) n++; return n; }
-function carimbar(img, titulo, quando){
+function carimbar(img, titulo, quando, sem, local){
+  sem = sem || SEMANA; local = local == null ? S.local : local;
   const k = Math.min(1, 1024 / Math.max(img.width, img.height));
   const W = Math.round(img.width * k), H = Math.round(img.height * k);
   const c = document.createElement('canvas'); c.width = W; c.height = H;
@@ -244,8 +246,8 @@ function carimbar(img, titulo, quando){
   const f = Math.max(13, Math.round(W / 36)), faixa = Math.round(f * 3.4);
   g.fillStyle = 'rgba(0,0,0,.62)'; g.fillRect(0, H - faixa, W, faixa);
   g.fillStyle = '#fff'; g.font = '600 ' + f + 'px Segoe UI, Roboto, Arial, sans-serif'; g.textBaseline = 'top';
-  g.fillText(dataBR(quando) + ' ' + hora(quando) + ' · ' + SEMANA + ' · mat. ' + SS.mat + ' · ' + SS.nome, Math.round(f * .6), H - faixa + Math.round(f * .5));
-  g.fillText(titulo + (S.local ? ' · ' + S.local : ''), Math.round(f * .6), H - faixa + Math.round(f * 1.85));
+  g.fillText(dataBR(quando) + ' ' + hora(quando) + ' · ' + sem + ' · mat. ' + SS.mat + ' · ' + SS.nome, Math.round(f * .6), H - faixa + Math.round(f * .5));
+  g.fillText(titulo + (local ? ' · ' + local : ''), Math.round(f * .6), H - faixa + Math.round(f * 1.85));
   return c.toDataURL('image/jpeg', .82);
 }
 async function dataExif(file){
@@ -295,6 +297,105 @@ async function receberFoto(id, file, galeria){
   else if(a.media > 230) aviso = 'Foto muito clara ou com reflexo. Aceita, mas confira se a etiqueta aparece.';
   for(const o in FOTO){ if(o !== id && FOTO[o].hash && difer(FOTO[o].hash, a.hash) <= 7){ aviso = 'Esta foto parece com a de "' + tituloFoto(o) + '". Confira se fotografou o item certo.'; break; } }
   return { url: carimbar(img, tituloFoto(id), agora), hash: a.hash, info: (galeria ? 'Galeria (de hoje)' : 'Câmera') + ' · ' + hora(agora), aviso };
+}
+
+/* ---------- resultado da avaliação e correção (v1.9.0) ----------
+   O Almoxarifado avalia no Portal até terça 14:00. Reprovado: o técnico
+   reenvia só as fotos recusadas até quarta 14:00 (mesmas travas: foto de hoje,
+   sem tremido, carimbo). Depois disso perde o prazo de envio e o bônus. */
+let ST = null;                 /* resposta de checklistEI/etapa status */
+const REE = {};                /* arquivo recusado -> foto nova {url, hash, info, aviso} | {erro} */
+let REENVIANDO = false, ERRO_REE = '';
+async function postar(corpo){
+  try{ const res = await fetch(ENDPOINT, {method:'POST', body: JSON.stringify(corpo)}); return await res.json(); }catch(_){ return null; }
+}
+async function carregarStatus(){
+  const r = await postar({ acao: 'checklistEI', etapa: 'status', token: SS.token });
+  if(r && r.sessao === false){ location.replace('../index.html'); return; }
+  ST = r && r.ok ? r : null;
+  render();
+}
+const quando = iso => { const d = new Date(iso); return ['dom','seg','ter','qua','qui','sex','sáb'][d.getDay()] + ' ' + dataBR(d).slice(0, 5) + ' ' + hora(d); };
+function falta(iso){
+  const ms = new Date(iso) - new Date();
+  if(ms <= 0) return 'prazo encerrado';
+  const h = Math.floor(ms / 36e5), m = Math.floor(ms % 36e5 / 6e4);
+  return 'falta' + (h >= 24 ? 'm ' + Math.floor(h / 24) + ' d ' + (h % 24) + ' h' : (h ? 'm ' + h + ' h ' : ' ') + m + ' min');
+}
+function tituloArq(a){ return String(a).replace(/^R\d+_/, '').replace(/^\d+_/, '').replace(/\.jpe?g$/i, '').replace(/-/g, ' '); }
+function recusadas(){ return ST && ST.decisao ? ST.decisao.fotos.filter(f => f.valida === false) : []; }
+function situacaoPend(){
+  if(!ST || !ST.envio) return '';
+  const d = ST.decisao, agora = new Date();
+  if(!d) return agora < new Date(ST.prazoAvaliacao) ? 'aguarda' : 'aguarda-atrasado';
+  if(d.status === 'APROVADO') return agora - new Date(ST.prazoCorrecao) < 3 * 864e5 ? 'aprovado' : '';
+  if(ST.reenvio) return 'reenviado';
+  if(d.prazoPerdido || agora > new Date(ST.prazoCorrecao)) return agora - new Date(ST.prazoCorrecao) < 7 * 864e5 ? 'perdeu' : '';
+  return 'corrigir';
+}
+function painelPend(){
+  const sit = situacaoPend(); if(!sit) return '';
+  const e = ST.envio, d = ST.decisao;
+  const cab = 'Checklist ' + esc(e.sem) + ' · enviado ' + esc(e.data);
+  if(sit === 'aguarda' || sit === 'aguarda-atrasado')
+    return '<section class="panel pendp info"><b>' + cab + '</b><div>O Almoxarifado confere as fotos até ' + esc(quando(ST.prazoAvaliacao)) + '. Se alguma for recusada, você terá até quarta 14:00 para corrigir.</div></section>';
+  if(sit === 'aprovado')
+    return '<section class="panel pendp ok"><b>✓ ' + cab + ': aprovado pelo Almoxarifado.</b><div>Bônus da semana mantido.</div></section>';
+  if(sit === 'reenviado')
+    return '<section class="panel pendp info"><b>' + cab + ': correção enviada em ' + esc(dataBR(new Date(ST.reenvio.em))) + ' ' + esc(hora(new Date(ST.reenvio.em))) + '.</b><div>Enviada dentro do prazo. O Almoxarifado vai conferir as fotos novas.</div></section>';
+  if(sit === 'perdeu')
+    return '<section class="panel pendp nok"><b>Você perdeu o prazo de envio e o bônus desta semana (' + esc(e.sem) + ').</b><div>O Almoxarifado recusou foto(s) e a correção não chegou até ' + esc(quando(ST.prazoCorrecao)) + '. Motivo: ' + esc(d.motivo) + '</div></section>';
+  /* corrigir */
+  const rec = recusadas(), prontas = rec.filter(f => REE[f.arquivo] && REE[f.arquivo].url).length;
+  let h = '<section class="panel pendp nok"><b>⚠ ' + cab + ': reprovado pelo Almoxarifado.</b>'
+    + '<div>Reenvie só as fotos abaixo até <b>' + esc(quando(ST.prazoCorrecao)) + '</b> (' + falta(ST.prazoCorrecao) + '). Depois disso você perde o prazo de envio e o bônus da semana.</div>';
+  rec.forEach(f => {
+    const n = REE[f.arquivo];
+    h += '<div class="foto-blk"><div class="foto-tit">' + esc(tituloArq(f.arquivo)) + '</div>'
+      + '<div class="msg erro" style="margin-top:4px"><b>Recusada:</b> ' + esc(f.motivo) + (f.obs ? ' — ' + esc(f.obs) : '') + '</div>';
+    if(n && n.url) h += '<div class="foto"><img src="' + n.url + '" alt=""><div><div class="ok-txt">✓ Foto nova verificada</div><div class="eq-meta">' + esc(n.info) + '</div>' + (n.aviso ? '<div class="msg aviso">' + esc(n.aviso) + '</div>' : '') + '</div></div>';
+    if(n && n.erro) h += '<div class="msg erro"><b>Trava ' + n.trava + ':</b> ' + esc(n.erro) + '</div>';
+    h += '<div class="fotos"><label>📷 ' + (n && n.url ? 'Trocar foto' : 'Tirar foto nova') + '<input type="file" accept="image/*" capture="environment" data-ree="' + esc(f.arquivo) + '"></label><label>🖼️ Galeria<input type="file" accept="image/*" data-ree="' + esc(f.arquivo) + '" data-gal="1"></label></div></div>';
+  });
+  h += (ERRO_REE ? '<div class="msg erro">' + esc(ERRO_REE) + '</div>' : '')
+    + '<button type="button" class="btn pri" id="reenviar" style="width:100%;margin-top:10px"' + (prontas < rec.length || REENVIANDO ? ' disabled' : '') + '>'
+    + (REENVIANDO ? 'Enviando… não feche esta tela' : 'Reenviar ' + rec.length + ' foto' + (rec.length > 1 ? 's' : '') + ' corrigida' + (rec.length > 1 ? 's' : '') + (prontas < rec.length ? ' (' + prontas + '/' + rec.length + ')' : '')) + '</button></section>';
+  return h;
+}
+/* Mesmas travas da foto do checklist. A foto recusada (do envio anterior) não passa. */
+async function receberFotoRee(arq, file, galeria){
+  const agora = new Date();
+  const tirada = (await dataExif(file)) || new Date(file.lastModified || Date.now());
+  if(!mesmoDia(tirada, agora)) return { erro: 'Foto recusada: ela é de ' + dataBR(tirada) + '. Use uma foto tirada hoje.', trava: 1 };
+  const img = await carregar(file), a = analisar(img);
+  if(a.media < 25) return { erro: 'Foto preta ou escura demais. Procure luz e tire outra.', trava: 4 };
+  if(a.foco < 45) return { erro: 'Foto tremida ou fora de foco. Tire outra com o celular firme.', trava: 4 };
+  for(const o in REE) if(o !== arq && REE[o].hash && difer(REE[o].hash, a.hash) <= 3) return { erro: 'É a mesma foto usada em "' + tituloArq(o) + '".', trava: 3 };
+  const ant = anteriores();
+  if(ant && ant.hashes && ant.hashes.some(h => difer(h, a.hash) <= 3)) return { erro: 'Esta foto é igual a uma do envio que foi recusado. Tire uma foto nova.', trava: 3 };
+  const aviso = a.media < 55 ? 'Foto escura. Confira se o equipamento aparece.' : a.media > 230 ? 'Foto muito clara ou com reflexo. Confira se a etiqueta aparece.' : '';
+  return { url: carimbar(img, tituloArq(arq) + ' (correção)', agora, ST.envio.sem, ST.envio.parque), hash: a.hash, info: (galeria ? 'Galeria (de hoje)' : 'Câmera') + ' · ' + hora(agora), aviso };
+}
+async function reenviar(){
+  const rec = recusadas();
+  if(REENVIANDO || rec.some(f => !(REE[f.arquivo] && REE[f.arquivo].url))) return;
+  REENVIANDO = true; ERRO_REE = ''; render();
+  const r = await postar({ acao: 'checklistEI', etapa: 'reenvio', token: SS.token, recebidoEm: ST.envio.recebidoEm,
+                           fotos: rec.map(f => ({ arquivo: f.arquivo, dataUrl: REE[f.arquivo].url })) });
+  REENVIANDO = false;
+  if(!r || !r.ok){
+    ERRO_REE = (r && r.erro) || 'Sem conexão com o servidor. Nada foi perdido: confira a internet e toque de novo.';
+    if(r && r.sessao === false) setTimeout(() => location.replace('../index.html'), 2500);
+    return render();
+  }
+  try{
+    const ant = anteriores() || { sem: ST.envio.sem, hashes: [] };
+    ant.hashes = (ant.hashes || []).concat(rec.map(f => REE[f.arquivo].hash));
+    localStorage.setItem(KEY_ANT, JSON.stringify(ant));
+  }catch(_){}
+  for(const k in REE) delete REE[k];
+  window.scrollTo(0, 0);
+  await carregarStatus();
 }
 
 /* ---------- regras ---------- */
@@ -403,7 +504,7 @@ async function enviar(){
 function render(){
   const trav = !!S.fim, pend = trav ? [] : pendencias(), total = EQ.length, prontos = EQ.filter(e => { const s = situacao(e); return s.ok || s.na; }).length;
   const foco = document.activeElement, fsel = foco && foco.matches && foco.matches('input[type=text],textarea') ? ['data-campo','data-just','data-obs','id'].map(a => foco.getAttribute(a) && '[' + a + '="' + foco.getAttribute(a) + '"]').find(Boolean) : null, pos = fsel ? foco.selectionStart : 0;
-  let h = '<section class="panel"><div class="grid2">'
+  let h = painelPend() + '<section class="panel"><div class="grid2">'
     + '<div><span class="lbl">Nome completo</span><div class="fixo">' + cadeado + esc(SS.nome) + ' · mat. ' + esc(SS.mat) + '</div></div>'
     + '<div><span class="lbl">Data · semana do relatório</span><div class="fixo">' + cadeado + esc(S.dia) + ' · ' + esc(S.sem) + '</div></div>'
     + '<div class="full"><span class="lbl">Local</span>'
@@ -450,6 +551,12 @@ $('app').addEventListener('input', e => {
 $('app').addEventListener('change', async e => {
   const t = e.target;
   if(t.tagName === 'SELECT'){ if(t.id === 'local') S.local = t.value; else if(t.dataset.campo){ const [k, c] = t.dataset.campo.split('|'); E(k).c[c] = t.value; } guardar(); return render(); }
+  if(t.dataset.ree && t.files && t.files[0]){
+    const arq = t.dataset.ree;
+    try{ const r = await receberFotoRee(arq, t.files[0], !!t.dataset.gal); REE[arq] = r; }
+    catch(_){ REE[arq] = { erro: 'Não consegui ler esta imagem. Tente outra.', trava: 4 }; }
+    t.value = ''; return render();
+  }
   if(!t.dataset.f || !t.files || !t.files[0]) return;
   const id = t.dataset.f; delete ERR[id];
   try{
@@ -468,6 +575,7 @@ $('app').addEventListener('click', async e => {
     if(s.tem === 'nao'){ const e2 = EQ.find(x => x.k === b.dataset.k); for(const f of e2.fotos){ const id = e2.k + '|' + f[0]; if(FOTO[id]){ soltar(id); delete FOTO[id]; await apagarFoto(id); } } }
     guardar(); return render();
   }
+  if(b.id === 'reenviar') return reenviar();
   if(b.id === 'finalizar'){
     if(pendencias().length || ENVIANDO) return;
     ENVIANDO = true; ERRO_ENVIO = ''; render();
@@ -497,6 +605,8 @@ $('zoom').addEventListener('click', () => $('zoom').close());
   if(!S || S.dia !== dataBR(HOJE)){ S = novo(); for(const e of EQ) for(const f of e.fotos) await apagarFoto(e.k + '|' + f[0]); guardar(); }
   else await carregarFotos();
   render();
+  carregarStatus();   /* resultado da avaliação / correção pendente (não espera) */
+  setInterval(() => { if(situacaoPend() === 'corrigir' && !REENVIANDO && !document.querySelector('input:focus,textarea:focus')) render(); }, 60000);
   const r = await consultar(); CONSULTANDO = false;
   if(r && r.sessao === false){ location.replace('../index.html'); return; }
   if(r && r.ok){
