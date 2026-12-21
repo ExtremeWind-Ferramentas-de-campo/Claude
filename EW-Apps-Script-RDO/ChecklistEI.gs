@@ -1,0 +1,206 @@
+/* =====================================================================
+ * CHECKLIST DE EQUIPAMENTOS INDIVIDUAIS (app) — 21/12/2026, v1.7.0
+ * ---------------------------------------------------------------------
+ * Recebe o envio da página Checklist Almoxarifado/equipamentos-individuais-teste.html
+ * (ação "checklistEI", valida o token) e grava no Dropbox, na pasta
+ *   02 - EXTREME WIND/3 - SUPRIMENTOS/01 - ALMOXARIFADO/05 - BD/6 - PENDENCIA DE CHECKLIST
+ *
+ *   EQUIPAMENTOS INDIVIDUAIS (APP)/W51/2026-12-21_0930_mat327_NOME/
+ *       dados.json + uma foto .jpg por campo de foto
+ *   EQUIPAMENTOS INDIVIDUAIS (APP)/W51/indice.json   (todos os envios da semana)
+ *   RELATÓRIO CHECK LIST W51 - EQUIPAMENTOS INDIVIDUAIS (APP).xlsx
+ *       aba "EQUIPAMENTOS INDIVIDUAIS" (mesmas colunas do relatório semanal)
+ *       aba "Status Consolidado"       (Técnico | Status | Motivo da Reprovação)
+ *
+ * O .xlsx é refeito inteiro a cada envio a partir do indice.json: não editar
+ * à mão (é sobrescrito). Status sai "aguardando avaliação" até o Almoxarifado
+ * avaliar. Nunca apaga nada: reenvio do mesmo técnico na mesma semana cria
+ * outra pasta e substitui só a linha dele no índice.
+ *
+ * Instalação: este arquivo + 1 linha no doPost do Code.gs:
+ *   if (dados.acao === 'checklistEI') return resposta(checklistEI(dados));
+ * ===================================================================== */
+
+var EI_PASTA_PADRAO = 'id:zJii0PvESPAAAAAAAAlhUg';     /* 6 - PENDENCIA DE CHECKLIST */
+var EI_SUBPASTA = 'EQUIPAMENTOS INDIVIDUAIS (APP)';
+var EI_MAX_FOTOS = 20;
+var EI_MAX_FOTO_BYTES = 2500000;
+
+function checklistEI(dados) {
+  var s = cpTecnicoDaSessao(dados);
+  if (s.erro) return s.erro;
+  var d = dados.envio || {};
+  var sem = String(d.sem || '');
+  if (!/^W\d{1,2}$/.test(sem)) return { ok: false, erro: 'Semana inválida.' };
+  if (!String(d.local || '').trim()) return { ok: false, erro: 'Informe o local.' };
+  var fotos = d.fotos || [];
+  if (!fotos.length || fotos.length > EI_MAX_FOTOS) return { ok: false, erro: 'Quantidade de fotos inválida.' };
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) return { ok: false, retentar: true, erro: 'Servidor ocupado. Tente de novo em 1 minuto.' };
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var token = getDropboxToken(props);
+    var base = eiPastaBase(token, props);
+    var agora = new Date();
+    var tz = Session.getScriptTimeZone() || 'America/Sao_Paulo';
+    var nomeTec = String(s.tecnico.nome || '').trim();
+    var pastaEnvio = base + '/' + EI_SUBPASTA + '/' + sem + '/'
+      + Utilities.formatDate(agora, tz, 'yyyy-MM-dd_HHmm') + '_mat' + s.mat + '_' + eiLimpo(nomeTec);
+
+    /* fotos */
+    var arquivos = [];
+    fotos.forEach(function (f, i) {
+      var b64 = String(f.dataUrl || '').replace(/^data:image\/jpeg;base64,/, '');
+      var bytes = Utilities.base64Decode(b64);
+      if (!bytes.length || bytes.length > EI_MAX_FOTO_BYTES) throw new Error('Foto ' + (i + 1) + ' inválida.');
+      var nome = ('0' + (i + 1)).slice(-2) + '_' + eiLimpo(f.titulo || 'foto') + '.jpg';
+      eiSubir(token, props, pastaEnvio + '/' + nome, bytes, 'add');
+      arquivos.push(nome);
+    });
+
+    var reg = {
+      sem: sem,
+      data: Utilities.formatDate(agora, tz, 'dd/MM/yyyy HH:mm'),
+      recebidoEm: agora.toISOString(),
+      mat: String(s.mat), tecnico: nomeTec,
+      parque: String(d.local).trim(),
+      equipamentoNC: String(d.equipamentoNC || '-'),
+      checklist: String(d.checklist || ''),
+      fotoInserida: 'SIM', qtdFotos: arquivos.length,
+      observacoes: String(d.observacoes || '-'),
+      foraDoNome: d.foraDoNome || [],
+      status: 'aguardando avaliação', motivo: '-',
+      pasta: pastaEnvio,
+      respostas: d.respostas || {}
+    };
+    eiSubir(token, props, pastaEnvio + '/dados.json',
+            Utilities.newBlob(JSON.stringify(reg, null, 1)).getBytes(), 'add');
+
+    /* índice da semana: uma linha por técnico (o último envio vale) */
+    var caminhoIndice = base + '/' + EI_SUBPASTA + '/' + sem + '/indice.json';
+    var indice = eiBaixarJson(token, props, caminhoIndice) || [];
+    var chave = String(s.mat);
+    var antes = indice.filter(function (x) { return String(x.mat) === chave; });
+    if (antes.length) reg.reenvios = antes.length + (antes[0].reenvios || 0);
+    indice = indice.filter(function (x) { return String(x.mat) !== chave; });
+    var semFotos = JSON.parse(JSON.stringify(reg)); delete semFotos.respostas;
+    indice.push(semFotos);
+    indice.sort(function (a, b) { return String(a.recebidoEm).localeCompare(String(b.recebidoEm)); });
+    eiSubir(token, props, caminhoIndice, Utilities.newBlob(JSON.stringify(indice, null, 1)).getBytes(), 'overwrite');
+
+    /* planilha da semana */
+    var nomeXlsx = 'RELATÓRIO CHECK LIST ' + sem + ' - EQUIPAMENTOS INDIVIDUAIS (APP).xlsx';
+    var xlsx = eiXlsx(indice, Utilities.formatDate(agora, tz, 'dd/MM/yyyy HH:mm'));
+    eiSubir(token, props, base + '/' + nomeXlsx, xlsx.getBytes(), 'overwrite');
+
+    return { ok: true, sem: sem, data: reg.data, pasta: pastaEnvio, planilha: nomeXlsx, fotos: arquivos.length };
+  } catch (e) {
+    return { ok: false, erro: 'Não foi possível gravar agora: ' + e.message };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ---------- Dropbox ---------- */
+function eiPastaBase(token, props) {
+  var id = props.getProperty('EI_PASTA') || EI_PASTA_PADRAO;
+  var meta = JSON.parse(eqDbxCall('https://api.dropboxapi.com/2/files/get_metadata', token, props, { path: id }).getContentText());
+  return meta.path_display;
+}
+function eiHeaders(token, props) {
+  var h = { 'Authorization': 'Bearer ' + token };
+  if ((props.getProperty('EQUIP_PATH_ROOT') || '') === 'ROOT') {
+    var ns = eqDbxRootNs(token);
+    if (ns) h['Dropbox-API-Path-Root'] = JSON.stringify({ '.tag': 'root', 'root': ns });
+  }
+  return h;
+}
+function eiSubir(token, props, caminho, bytes, modo) {
+  var h = eiHeaders(token, props);
+  h['Content-Type'] = 'application/octet-stream';
+  h['Dropbox-API-Arg'] = escaparArg({ path: caminho, mode: modo || 'add', autorename: modo !== 'overwrite', mute: true });
+  var r = UrlFetchApp.fetch('https://content.dropboxapi.com/2/files/upload',
+                            { method: 'post', headers: h, payload: bytes, muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('upload ' + r.getResponseCode() + ' ' + r.getContentText().slice(0, 200));
+  return JSON.parse(r.getContentText());
+}
+function eiBaixarJson(token, props, caminho) {
+  var h = eiHeaders(token, props);
+  h['Dropbox-API-Arg'] = escaparArg({ path: caminho });
+  var r = UrlFetchApp.fetch('https://content.dropboxapi.com/2/files/download',
+                            { method: 'post', headers: h, muteHttpExceptions: true });
+  if (r.getResponseCode() === 409) return null;            /* ainda não existe */
+  if (r.getResponseCode() !== 200) throw new Error('download ' + r.getResponseCode());
+  return JSON.parse(r.getContentText());
+}
+function eiLimpo(t) {
+  return String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '').toUpperCase().slice(0, 60) || 'X';
+}
+
+/* ---------- .xlsx com 2 abas (texto inline, sem dependências) ---------- */
+function eiXlsx(indice, geradoEm) {
+  var esc = function (t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+  var col = function (i) { var s = ''; i++; while (i > 0) { var m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+  var cel = function (c, r, v, st) { return '<c r="' + col(c) + r + '" t="inlineStr" s="' + (st || 0) + '"><is><t xml:space="preserve">' + esc(v) + '</t></is></c>'; };
+  var aba = function (cab, linhas, larg, nota) {
+    var rows = ['<row r="1">' + cab.map(function (h, i) { return cel(i, 1, h, 1); }).join('') + '</row>'];
+    linhas.forEach(function (l, j) { rows.push('<row r="' + (j + 2) + '">' + l.map(function (v, i) { return cel(i, j + 2, v, 2); }).join('') + '</row>'); });
+    var rn = linhas.length + 3;
+    rows.push('<row r="' + rn + '">' + cel(0, rn, nota, 3) + '</row>');
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+      + '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+      + '<cols>' + larg.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols>'
+      + '<sheetData>' + rows.join('') + '</sheetData></worksheet>';
+  };
+  var nota = 'Gerado automaticamente pelo app em ' + geradoEm + '. Não edite: é refeito a cada envio.';
+  var ei = aba(['Sem', 'Data', 'Técnico', 'Parque', 'Equipamento', 'Checklist', 'Foto Inserida', 'Quantidade de Fotos', 'Observações', 'Status'],
+    indice.map(function (x) { return [x.sem, x.data, x.tecnico, x.parque, x.equipamentoNC, x.checklist, x.fotoInserida, String(x.qtdFotos), x.observacoes, x.status]; }),
+    [7, 17, 34, 28, 34, 34, 12, 12, 60, 20], nota);
+  var st = aba(['Técnico', 'Status', 'Motivo da Reprovação'],
+    indice.slice().sort(function (a, b) { return a.tecnico.localeCompare(b.tecnico, 'pt-BR'); })
+      .map(function (x) { return [x.tecnico, x.status, x.motivo]; }),
+    [40, 22, 70], nota);
+  var partes = {
+    '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+      + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+      + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+      + '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+      + '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+      + '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
+    '_rels/.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+    'xl/workbook.xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+      + '<sheets><sheet name="EQUIPAMENTOS INDIVIDUAIS" sheetId="1" r:id="rId1"/><sheet name="Status Consolidado" sheetId="2" r:id="rId2"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+      + '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>'
+      + '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+    'xl/styles.xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+      + '<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><i/><sz val="9"/><color rgb="FF666666"/><name val="Calibri"/></font></fonts>'
+      + '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1D7A4B"/><bgColor indexed="64"/></patternFill></fill></fills>'
+      + '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFD0D7DE"/></left><right style="thin"><color rgb="FFD0D7DE"/></right><top style="thin"><color rgb="FFD0D7DE"/></top><bottom style="thin"><color rgb="FFD0D7DE"/></bottom><diagonal/></border></borders>'
+      + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+      + '<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+      + '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment vertical="center" wrapText="1"/></xf>'
+      + '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"><alignment vertical="top" wrapText="1"/></xf>'
+      + '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>',
+    'xl/worksheets/sheet1.xml': ei,
+    'xl/worksheets/sheet2.xml': st
+  };
+  var blobs = Object.keys(partes).map(function (n) { return Utilities.newBlob(partes[n], 'application/xml', n); });
+  return Utilities.zip(blobs, 'relatorio.xlsx');
+}
+
+/* Teste manual no editor (não grava nada): confere token, pasta e o .xlsx. */
+function testarChecklistEI() {
+  var props = PropertiesService.getScriptProperties();
+  var token = getDropboxToken(props);
+  var base = eiPastaBase(token, props);
+  var x = eiXlsx([{ sem: 'W00', data: '01/01/2026 08:00', tecnico: 'TESTE', parque: 'X', equipamentoNC: '-', checklist: 'Sem não conformidades',
+                    fotoInserida: 'SIM', qtdFotos: 1, observacoes: '-', status: 'aguardando avaliação', motivo: '-' }], 'agora');
+  Logger.log('Pasta: ' + base + ' | xlsx de teste: ' + x.getBytes().length + ' bytes');
+  return base;
+}

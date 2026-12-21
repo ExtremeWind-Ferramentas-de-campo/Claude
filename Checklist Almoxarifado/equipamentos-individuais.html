@@ -7,18 +7,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#1d7a4b">
 <meta name="robots" content="noindex">
-<title>Equipamentos Individuais (TESTE) | Extreme Wind</title>
+<title>Equipamentos Individuais | Extreme Wind</title>
 <link rel="manifest" href="../manifest.json">
 <link rel="apple-touch-icon" href="../icon-192.png">
 <!--
-  TESTE — checklist de Equipamentos Individuais (o mesmo do forms.app
-  "checklistquipamentosindividuais", mesmas perguntas) com travas no
-  preenchimento. Página separada, fora do menu, aberta só pelo link. O card
-  atual continua abrindo o forms.app.
+  Checklist de Equipamentos Individuais (21/12/2026, v1.7.0). Mesmas perguntas
+  do forms.app "checklistquipamentosindividuais", que o card abria até aqui
+  (link guardado em almoxarifado-seguranca.html), com travas no preenchimento.
 
   Lê "Meus Equipamentos" do técnico logado (ação meusEquipamentos, só
-  leitura) para saber quais equipamentos estão no nome dele. NÃO grava nada
-  no servidor: respostas no localStorage e fotos no IndexedDB do celular.
+  leitura) para saber quais equipamentos estão no nome dele. Ao finalizar,
+  envia pela ação "checklistEI" (EW-Apps-Script-RDO/ChecklistEI.gs), que grava
+  as fotos e a linha no Dropbox: 3 - SUPRIMENTOS/01 - ALMOXARIFADO/05 - BD/
+  6 - PENDENCIA DE CHECKLIST (planilha da semana com a aba Status Consolidado).
+  Rascunho e fotos ficam no celular (localStorage + IndexedDB) até o envio.
 
   Travas:
    1 foto só de hoje            2 carimbo na foto (data, hora, matrícula, item)
@@ -94,11 +96,10 @@
 </style>
 </head>
 <body>
-<div class="teste">TESTE · nada é enviado ao sistema · o card atual continua no forms.app</div>
 <div class="wrap">
   <header><a href="almoxarifado-seguranca.html">‹ Voltar</a><h1>Equipamentos Individuais<br><small style="font-size:13px;font-weight:600">Trabalhos internos e plataforma — EPI do técnico</small></h1></header>
   <div id="app"><div class="panel estado">Carregando…</div></div>
-  <footer>Extreme Wind Blade Services · página de teste</footer>
+  <footer>Extreme Wind Blade Services</footer>
 </div>
 <dialog id="zoom"><img id="zoomImg" alt="Foto ampliada"></dialog>
 
@@ -165,7 +166,7 @@ const EQ = [
 ];
 
 /* ---------- estado ---------- */
-const KEY = 'ew_teste_ei_' + SS.mat, KEY_ANT = 'ew_teste_ei_ant_' + SS.mat;
+const KEY = 'ew_ei_' + SS.mat, KEY_ANT = 'ew_ei_ant_' + SS.mat;
 let S = null, MEUS = null, LOCAIS = [], CONSULTANDO = true;
 const FOTO = {};    /* 'k|f' -> {url, hash, info, aviso} */
 const VER = {};     /* 'k|f' -> blob: para exibir */
@@ -177,7 +178,7 @@ function anteriores(){ try{ return JSON.parse(localStorage.getItem(KEY_ANT) || '
 
 /* fotos no IndexedDB (grandes demais para o localStorage) */
 let DB = null;
-function abrirDB(){ return new Promise(ok => { try{ const r = indexedDB.open('ew_teste_ei', 1); r.onupgradeneeded = () => r.result.createObjectStore('f'); r.onsuccess = () => { DB = r.result; ok(); }; r.onerror = () => ok(); }catch(_){ ok(); } }); }
+function abrirDB(){ return new Promise(ok => { try{ const r = indexedDB.open('ew_ei', 1); r.onupgradeneeded = () => r.result.createObjectStore('f'); r.onsuccess = () => { DB = r.result; ok(); }; r.onerror = () => ok(); }catch(_){ ok(); } }); }
 function dbOp(modo, fn){ return new Promise(ok => { if(!DB) return ok(null); try{ const t = DB.transaction('f', modo), r = fn(t.objectStore('f')); t.oncomplete = () => ok(r && r.result); t.onerror = () => ok(null); }catch(_){ ok(null); } }); }
 const chaveDB = id => SS.mat + '|' + id;
 async function carregarFotos(){ for(const e of EQ) for(const f of e.fotos){ const id = e.k + '|' + f[0], v = await dbOp('readonly', s => s.get(chaveDB(id))); if(v) FOTO[id] = v; } }
@@ -377,6 +378,28 @@ function linhaRelatorio(){
            chk: ncs.length ? (ncs.length === 1 ? ncs[0].nome + ': NÃO CONFORME' : ncs.length + ' itens: NÃO CONFORME') : 'Sem não conformidades',
            foto: fotos ? 'SIM' : 'NÃO', qtd: fotos, obs };
 }
+let ENVIANDO = false, ERRO_ENVIO = '';
+/* Monta o envio: a linha do relatório + respostas completas + fotos carimbadas. */
+async function enviar(){
+  const L = linhaRelatorio(), respostas = {}, fotos = [], foraDoNome = [];
+  EQ.forEach(e => {
+    const s = E(e.k);
+    if(s.tem === 'sim') foraDoNome.push(e.nome + ': ' + s.just.trim());
+    respostas[e.nome] = s.tem === 'nao' ? { situacao: 'não tenho (não está no nome)' } : {
+      campos: Object.fromEntries(e.campos.map(c => [c[1], s.c[c[0]] || ''])),
+      inspecao: Object.fromEntries(e.perg.map((p, i) => [p[0], s.r[i] || ''])),
+      observacao: s.obs.trim(), foraDoNome: s.tem === 'sim' ? s.just.trim() : ''
+    };
+    e.fotos.forEach(f => { const id = e.k + '|' + f[0]; if(FOTO[id]) fotos.push({ titulo: f[1], dataUrl: FOTO[id].url }); });
+  });
+  const corpo = { acao: 'checklistEI', token: SS.token, envio: {
+    sem: S.sem, local: S.local, equipamentoNC: L.eq, checklist: L.chk, observacoes: L.obs,
+    foraDoNome, respostas: Object.assign({ 'Observações gerais': S.obs.trim() }, respostas), fotos } };
+  try{
+    const res = await fetch(ENDPOINT, { method: 'POST', body: JSON.stringify(corpo) });
+    return await res.json();
+  }catch(_){ return null; }
+}
 function render(){
   const trav = !!S.fim, pend = trav ? [] : pendencias(), total = EQ.length, prontos = EQ.filter(e => { const s = situacao(e); return s.ok || s.na; }).length;
   const foco = document.activeElement, fsel = foco && foco.matches && foco.matches('input[type=text],textarea') ? ['data-campo','data-just','data-obs','id'].map(a => foco.getAttribute(a) && '[' + a + '="' + foco.getAttribute(a) + '"]').find(Boolean) : null, pos = fsel ? foco.selectionStart : 0;
@@ -394,19 +417,22 @@ function render(){
     + '</section>';
   if(trav){
     const L = linhaRelatorio();
-    h += '<section class="panel"><div class="trava"><span class="n">8</span><span>Checklist finalizado: tudo travado.</span></div>'
-      + '<span class="lbl" style="margin-top:12px">Como esta linha entraria no RELATÓRIO CHECK LIST ' + esc(L.sem) + ' (aba EQUIPAMENTOS INDIVIDUAIS)</span>'
+    h += '<section class="panel"><div class="msg info" style="margin-top:0"><b>✓ Checklist enviado.</b> Gravado na pasta 6 - PENDENCIA DE CHECKLIST' + (S.envio && S.envio.planilha ? ', planilha <b>' + esc(S.envio.planilha) + '</b>' : '') + '.</div>'
+      + '<div class="trava"><span class="n">8</span><span>Checklist enviado: tudo travado.</span></div>'
+      + '<span class="lbl" style="margin-top:12px">Sua linha na aba EQUIPAMENTOS INDIVIDUAIS (' + esc(L.sem) + ')</span>'
       + '<table><tr><th>Sem</th><th>Data</th><th>Técnico</th><th>Parque</th></tr><tr><td>' + esc(L.sem) + '</td><td>' + esc(L.data) + '</td><td>' + esc(L.tec) + '</td><td>' + esc(L.parque) + '</td></tr>'
       + '<tr><th colspan="2">Equipamento</th><th colspan="2">Checklist</th></tr><tr><td colspan="2">' + esc(L.eq) + '</td><td colspan="2">' + esc(L.chk) + '</td></tr>'
       + '<tr><th>Foto Inserida</th><th>Qtd. fotos</th><th colspan="2">Observações</th></tr><tr><td>' + L.foto + '</td><td>' + L.qtd + '</td><td colspan="2">' + esc(L.obs) + '</td></tr></table>'
       + '<span class="lbl" style="margin-top:12px">Aba Status Consolidado</span>'
       + '<table><tr><th>Técnico</th><th>Status</th><th>Motivo da Reprovação</th></tr><tr><td>' + esc(L.tec) + '</td><td>aguardando avaliação</td><td>Almoxarifado avalia as fotos até terça 14:00</td></tr></table>'
-      + '<span class="lbl" style="margin-top:12px">Histórico</span><ul class="hist">' + S.hist.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>'
-      + '<button type="button" class="btn" id="recomecar" style="margin-top:12px;width:100%">Recomeçar teste</button></section>';
+      + '<span class="lbl" style="margin-top:12px">Histórico</span><ul class="hist">' + S.hist.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></section>';
   }
   EQ.forEach(e => { h += cardEq(e); });
   h += '<section class="panel" style="margin-top:12px"><span class="lbl">Observações gerais</span><textarea id="obsGeral"' + (trav ? ' disabled' : '') + '>' + esc(S.obs) + '</textarea></section>';
-  if(!trav) h += '<div class="fim">' + (pend.length ? '<div class="pend">Faltam ' + pend.length + '. Próximo: ' + esc(pend[0]) + '</div>' : '') + '<button type="button" class="btn pri" id="finalizar" style="width:100%"' + (pend.length ? ' disabled' : '') + '>Finalizar checklist (teste)</button></div>';
+  if(!trav) h += '<div class="fim">' + (pend.length ? '<div class="pend">Faltam ' + pend.length + '. Próximo: ' + esc(pend[0]) + '</div>' : '')
+    + (ERRO_ENVIO ? '<div class="msg erro" style="margin:0 0 8px">' + esc(ERRO_ENVIO) + '</div>' : '')
+    + '<button type="button" class="btn pri" id="finalizar" style="width:100%"' + (pend.length || ENVIANDO ? ' disabled' : '') + '>'
+    + (ENVIANDO ? 'Enviando fotos… não feche esta tela' : ERRO_ENVIO ? 'Enviar de novo' : 'Enviar checklist') + '</button></div>';
   $('app').innerHTML = h;
   if(fsel){ const el = document.querySelector(fsel); if(el){ el.focus(); try{ el.setSelectionRange(pos, pos); }catch(_){} } }
 }
@@ -444,18 +470,23 @@ $('app').addEventListener('click', async e => {
     guardar(); return render();
   }
   if(b.id === 'finalizar'){
-    if(pendencias().length) return;
-    const agora = new Date();
-    S.fim = dataBR(agora) + ' ' + hora(agora);
+    if(pendencias().length || ENVIANDO) return;
+    ENVIANDO = true; ERRO_ENVIO = ''; render();
+    const r = await enviar();
+    ENVIANDO = false;
+    if(!r || !r.ok){
+      ERRO_ENVIO = (r && r.erro) || 'Sem conexão com o servidor. Nada foi perdido: confira a internet e toque em Enviar de novo.';
+      if(r && r.sessao === false) setTimeout(() => location.replace('../index.html'), 2500);
+      return render();
+    }
+    S.fim = r.data || (dataBR(new Date()) + ' ' + hora(new Date()));
+    S.envio = { planilha: r.planilha, fotos: r.fotos };
     const L = linhaRelatorio();
-    S.hist.push(S.fim + ' · ' + SS.nome + ' finalizou (' + L.chk + ', ' + L.qtd + ' fotos)');
-    S.hist.push('Próximo passo no sistema real: Almoxarifado avalia as fotos até terça 14:00 e o resultado vai para o Status Consolidado; correção até quarta 14:00.');
+    S.hist.push(S.fim + ' · ' + SS.nome + ' enviou (' + L.chk + ', ' + r.fotos + ' fotos)');
+    S.hist.push('Gravado em 6 - PENDENCIA DE CHECKLIST, planilha "' + r.planilha + '".');
+    S.hist.push('Almoxarifado avalia as fotos até terça 14:00; se houver pendência, a correção vai até quarta 14:00.');
     try{ localStorage.setItem(KEY_ANT, JSON.stringify({ sem: S.sem, hashes: Object.values(FOTO).map(f => f.hash) })); }catch(_){}
     guardar(); window.scrollTo(0, 0); return render();
-  }
-  if(b.id === 'recomecar'){
-    for(const id in FOTO){ soltar(id); delete FOTO[id]; await apagarFoto(id); }
-    S = novo(); if(LOCAIS.length === 1) S.local = LOCAIS[0]; ERR = {}; guardar(); return render();
   }
 });
 $('zoom').addEventListener('click', () => $('zoom').close());

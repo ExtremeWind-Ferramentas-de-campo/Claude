@@ -2,6 +2,24 @@
 
 ## Histórico de versões
 
+### v1.7.0 — 21/12/2026 — Equipamentos Individuais no app, gravando na PENDÊNCIA DE CHECKLIST
+
+- **Card "Equipamentos Individuais"** (Almoxarifado — Segurança) passa a abrir
+  `Checklist Almoxarifado/equipamentos-individuais.html` (a página de teste da v1.6.0, agora
+  com envio). O link antigo do forms.app ficou guardado num comentário do card.
+- **Envio:** ação `checklistEI` no Apps Script do RDO (`EW-Apps-Script-RDO/ChecklistEI.gs` +
+  1 linha no `doPost` do Código.gs). Grava no Dropbox, em
+  `3 - SUPRIMENTOS/01 - ALMOXARIFADO/05 - BD/6 - PENDENCIA DE CHECKLIST`:
+  - `EQUIPAMENTOS INDIVIDUAIS (APP)/Wnn/<data>_mat<mat>_<NOME>/` com `dados.json` e as fotos;
+  - `EQUIPAMENTOS INDIVIDUAIS (APP)/Wnn/indice.json` (um registro por técnico na semana);
+  - `RELATÓRIO CHECK LIST Wnn - EQUIPAMENTOS INDIVIDUAIS (APP).xlsx`, refeito a cada envio,
+    com as abas **EQUIPAMENTOS INDIVIDUAIS** e **Status Consolidado** (status "aguardando
+    avaliação" até o Almoxarifado avaliar).
+- A página só trava depois que o servidor confirma a gravação; sem internet mostra
+  "Enviar de novo" e não perde nada.
+- **Ordem:** primeiro o Apps Script (nova versão da implantação), depois o GitHub.
+- **Para voltar:** no card, trocar o `href` pelo link do forms.app que está no comentário.
+
 ### v1.6.0 — 21/12/2026 — TESTE: Equipamentos Individuais dentro do app, com travas
 
 - **Página nova, só para teste:** `Checklist Almoxarifado/equipamentos-individuais-teste.html`.

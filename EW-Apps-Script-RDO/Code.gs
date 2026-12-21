@@ -98,6 +98,8 @@ function doPost(e) {
     /* --- Meus Equipamentos: requisições para assinar com selfie (AssinaturaRequisicoes.gs) --- */
     if (dados.acao === 'minhasRequisicoes') return resposta(minhasRequisicoes(dados));
     if (dados.acao === 'assinarRequisicao') return resposta(assinarRequisicao(dados));
+    /* --- Checklist de Equipamentos Individuais do app (ChecklistEI.gs, 21/12/2026) --- */
+    if (dados.acao === 'checklistEI') return resposta(checklistEI(dados));
     if (dados.acao === 'pdfAssinado') return resposta(pdfAssinado(dados));
 
     /* --- Meus Dados: Contracheque-Operacional (Contracheque.gs; valida o token lá dentro) --- */
