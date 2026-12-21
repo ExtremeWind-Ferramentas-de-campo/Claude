@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<script src="../guard.js"></script>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://script.google.com https://script.googleusercontent.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#2e7d4f">
+<meta name="robots" content="noindex">
+<title>Checklist de Equipamentos (TESTE) | Extreme Wind</title>
+<link rel="manifest" href="../manifest.json">
+<link rel="apple-touch-icon" href="../icon-192.png">
+<!--
+  TESTE — checklist dos equipamentos individuais com travas no preenchimento.
+  Página separada, fora do menu, aberta só pelo link. Lê a lista "Meus
+  Equipamentos" do técnico logado (ação meusEquipamentos, só leitura) e NÃO
+  grava nada no servidor: quantidades e fotos ficam só no celular.
+  Travas: 1 foto só do dia · 2 carimbo na foto · 3 aviso de foto repetida ·
+  4 foto tremida barrada · 5 só os equipamentos no nome do técnico, nome e
+  data travados · 6 quantidade não passa do que está no nome sem justificar ·
+  8 depois de finalizar, tudo trava.
+-->
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  :root{--ink:#0e2033;--mut:#4f6273;--card:#fff;--line:#e2e8f0;--lock:#eef2f6;--cor:#2e7d4f;--cor-forte:#1f5a37;--erro:#b02a1e;--alerta:#c26a12;
+        --ff:'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif}
+  body{font-family:var(--ff);color:var(--ink);background:linear-gradient(180deg,#6db3ef 0,#eaf6ff 340px) fixed;min-height:100vh}
+  .teste{position:sticky;top:0;z-index:5;background:#c26a12;color:#fff;font-weight:700;font-size:13px;text-align:center;padding:7px 10px}
+  .wrap{max-width:640px;margin:0 auto;padding:14px 12px 40px}
+  header{display:flex;align-items:center;gap:10px;margin:6px 0 12px}
+  header a{color:#fff;text-decoration:none;font-weight:700;background:rgba(14,32,51,.35);border-radius:10px;padding:8px 12px;font-size:14px}
+  h1{font-size:20px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.25)}
+  .panel{background:rgba(255,255,255,.9);border-radius:16px;padding:14px;margin-bottom:12px;box-shadow:0 10px 30px rgba(9,34,64,.12)}
+  .lbl{font-size:12px;font-weight:700;color:var(--mut);display:block;margin-bottom:4px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .fixo{border:1px solid var(--line);border-radius:10px;background:var(--lock);min-height:44px;padding:6px 10px;display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600}
+  .trava{display:flex;gap:8px;align-items:flex-start;background:#0e2033;color:#fff;border-radius:10px;padding:8px 10px;font-size:12.5px;line-height:1.4;margin-top:8px}
+  .trava .n{flex:none;background:#ffd166;color:#0e2033;font-weight:800;border-radius:50%;width:20px;height:20px;display:grid;place-items:center;font-size:12px}
+  .prog{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;font-weight:700}
+  .barra{height:8px;border-radius:6px;background:var(--line);overflow:hidden;margin-top:6px}.barra i{display:block;height:100%;background:var(--cor)}
+  input[type=search],input[type=text],input[inputmode]{font:inherit;font-size:16px;width:100%;min-height:44px;border:1px solid #c9d2db;border-radius:10px;padding:0 10px;background:#fff;color:var(--ink)}
+  textarea{font:inherit;font-size:15px;width:100%;min-height:64px;border:1px solid #c9d2db;border-radius:10px;padding:8px 10px}
+  .item{background:var(--card);border:1px solid var(--line);border-left:5px solid #c9d2db;border-radius:12px;padding:12px;margin-top:10px}
+  .item.feito{border-left-color:var(--cor)}.item.nc{border-left-color:var(--erro)}
+  .it-topo{display:flex;justify-content:space-between;gap:8px}
+  .it-nome{font-weight:800;font-size:15px}.it-meta{font-size:12.5px;color:var(--mut);margin-top:2px}
+  .chip{flex:none;align-self:flex-start;font-size:11.5px;font-weight:800;border-radius:20px;padding:3px 8px;background:var(--lock);color:var(--mut)}
+  .chip.ok{background:#e3f3e8;color:var(--cor-forte)}.chip.nc{background:#fbe5e2;color:var(--erro)}
+  .linha{display:grid;grid-template-columns:110px 1fr;gap:8px;margin-top:10px;align-items:end}
+  .seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .seg button,.btn{font:inherit;font-weight:700;min-height:44px;border-radius:10px;border:1px solid #c9d2db;background:#fff;color:var(--ink);cursor:pointer;padding:0 12px}
+  .seg button.on-ok{background:var(--cor);border-color:var(--cor);color:#fff}
+  .seg button.on-nc{background:var(--erro);border-color:var(--erro);color:#fff}
+  .btn.pri{background:var(--cor);border-color:var(--cor);color:#fff}
+  .btn:disabled,.seg button:disabled{opacity:.55;cursor:not-allowed}
+  .fotos{display:flex;gap:8px;margin-top:10px}
+  .fotos label{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;border-radius:10px;border:1px dashed var(--cor);color:var(--cor-forte);font-weight:700;cursor:pointer;font-size:14px}
+  .fotos input{display:none}
+  .foto{margin-top:10px;display:flex;gap:10px;align-items:flex-start}
+  .foto img{width:110px;height:110px;object-fit:cover;border-radius:10px;border:1px solid var(--line);cursor:zoom-in}
+  .ok-txt{color:var(--cor-forte);font-weight:700;font-size:13px}
+  .msg{font-size:13px;margin-top:8px;border-radius:10px;padding:8px 10px;line-height:1.4}
+  .msg.erro{background:#fbe5e2;color:var(--erro)}.msg.aviso{background:#fff1dc;color:#7a4306}
+  .fim{position:sticky;bottom:0;background:rgba(255,255,255,.96);border-top:1px solid var(--line);padding:10px 12px;margin:12px -12px 0}
+  .pend{font-size:13px;color:var(--erro);margin-bottom:8px}
+  .hist li{font-size:13px;margin:4px 0 0 18px}
+  .estado{text-align:center;padding:30px 10px;color:var(--mut);font-weight:600}
+  dialog{border:0;border-radius:14px;padding:0;max-width:94vw;background:#000}dialog img{display:block;max-width:94vw;max-height:84vh}
+  dialog::backdrop{background:rgba(0,0,0,.7)}
+  footer{text-align:center;font-size:12px;color:var(--mut);margin-top:16px}
+</style>
+</head>
+<body>
+<div class="teste">TESTE · nada é enviado ao sistema · as fotos ficam só neste celular</div>
+<div class="wrap">
+  <header><a href="index.html">‹ Voltar</a><h1>Checklist de Equipamentos</h1></header>
+
+  <section class="panel">
+    <div class="grid2">
+      <div><span class="lbl">Responsável</span><div class="fixo" id="resp">—</div></div>
+      <div><span class="lbl">Data</span><div class="fixo" id="hoje">—</div></div>
+    </div>
+    <div class="trava"><span class="n">5</span><span>Nome vem do login e a data é a de hoje, sem como mudar. A lista abaixo são os equipamentos que estão no seu nome no almoxarifado: não dá para incluir nem tirar item.</span></div>
+  </section>
+
+  <div id="conteudo"><div class="panel estado">Consultando seus equipamentos…</div></div>
+  <footer>Extreme Wind Blade Services · página de teste</footer>
+</div>
+<dialog id="zoom"><img id="zoomImg" alt="Foto ampliada"></dialog>
+
+<script>
+'use strict';
+(function(){
+const ENDPOINT = "https://script.google.com/macros/s/AKfycbxoOpV339g76UpYa7sO28C6lS99TAz7po2c0dNAk0i1X1HgsyKC_KXIuuBAS7qbBzLG/exec";
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hora = d => d.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'});
+const dataBR = d => d.toLocaleDateString('pt-BR');
+const num = v => { let t = String(v == null ? '' : v).trim(); if (t.includes(',')) t = t.replace(/\./g,'').replace(',', '.'); return t === '' ? NaN : Number(t); };
+const cadeado = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+
+function sessao(){
+  try{ const s = JSON.parse(localStorage.getItem('ew_sessao') || 'null'); return (s && s.token && s.exp > Date.now()) ? s : null; }catch(_){ return null; }
+}
+const SS = sessao();
+if(!SS){ location.replace('../index.html'); return; }
+$('resp').innerHTML = cadeado + esc(SS.nome) + ' · mat. ' + esc(SS.mat);
+$('hoje').innerHTML = cadeado + esc(dataBR(new Date()));
+
+/* ---------- estado (por matrícula e por dia) ---------- */
+const KEY = 'ew_teste_chk_eq_' + SS.mat;
+let ITENS = [], S = null;
+const FOTO = {};                       /* idx -> {url, hash, info, aviso} */
+const VER = {};                        /* idx -> blob: para exibir (data: de 60 fotos deixaria cada redesenho pesado) */
+function ver(i){
+  if(VER[i]) return VER[i];
+  const b = atob(FOTO[i].url.split(",")[1]), u = new Uint8Array(b.length);
+  for(let k = 0; k < b.length; k++) u[k] = b.charCodeAt(k);
+  return (VER[i] = URL.createObjectURL(new Blob([u], {type:"image/jpeg"})));
+}
+function soltar(i){ if(VER[i]){ URL.revokeObjectURL(VER[i]); delete VER[i]; } }
+function novo(assin){ return { dia: dataBR(new Date()), assin, it: {}, fim: null, hist: [] }; }
+function guardar(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(_){} }
+
+/* fotos em IndexedDB: são grandes demais para o localStorage */
+let DB = null;
+function abrirDB(){
+  return new Promise(ok => {
+    try{
+      const r = indexedDB.open('ew_teste_chk_eq', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('f');
+      r.onsuccess = () => { DB = r.result; ok(); };
+      r.onerror = () => ok();
+    }catch(_){ ok(); }
+  });
+}
+function dbOp(modo, fn){
+  return new Promise(ok => {
+    if(!DB) return ok(null);
+    try{ const t = DB.transaction('f', modo), st = t.objectStore('f'), r = fn(st); t.oncomplete = () => ok(r && r.result); t.onerror = () => ok(null); }catch(_){ ok(null); }
+  });
+}
+const fotoKey = i => SS.mat + '|' + i;
+async function carregarFotos(){
+  for(let i = 0; i < ITENS.length; i++){
+    const f = await dbOp('readonly', st => st.get(fotoKey(i)));
+    if(f) FOTO[i] = f;
+  }
+}
+const salvarFoto = (i, f) => dbOp('readwrite', st => st.put(f, fotoKey(i)));
+const limparFotos = () => dbOp('readwrite', st => st.clear());
+
+/* ---------- lista do servidor (mesma consulta de Meus Equipamentos) ---------- */
+function jsonp(){
+  return new Promise(resolve => {
+    const cb = '__chkEq' + Date.now(); let pronto = false;
+    window[cb] = j => { pronto = true; resolve(j); try{ delete window[cb]; }catch(_){} };
+    const sc = document.createElement('script');
+    sc.src = ENDPOINT + '?acao=meusEquipamentos&token=' + encodeURIComponent(SS.token) + '&callback=' + cb;
+    sc.onerror = () => { if(!pronto) resolve(null); };
+    document.head.appendChild(sc);
+    setTimeout(() => { if(!pronto) resolve(null); }, 45000);
+  });
+}
+async function consultar(){
+  let r = null;
+  try{ const res = await fetch(ENDPOINT, {method:'POST', body: JSON.stringify({acao:'meusEquipamentos', token: SS.token})}); r = await res.json(); }catch(_){ r = null; }
+  if(!r) r = await jsonp();
+  return r;
+}
+
+/* ---------- foto: data, foco, luz, repetida e carimbo ---------- */
+function mesmoDia(a, b){ return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
+async function carregar(file){
+  try{ return await createImageBitmap(file); }
+  catch(_){ return await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('img')); i.src = URL.createObjectURL(file); }); }
+}
+function analisar(img){
+  const W = 360, H = Math.max(1, Math.round(img.height * W / img.width));
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d', {willReadFrequently:true}); g.drawImage(img, 0, 0, W, H);
+  const d = g.getImageData(0, 0, W, H).data, cz = new Float32Array(W * H);
+  let soma = 0;
+  for(let i = 0; i < W * H; i++){ const v = .299 * d[i*4] + .587 * d[i*4+1] + .114 * d[i*4+2]; cz[i] = v; soma += v; }
+  let s1 = 0, s2 = 0, n = 0;
+  for(let y = 1; y < H - 1; y++) for(let x = 1; x < W - 1; x++){
+    const i = y * W + x, l = 4 * cz[i] - cz[i-1] - cz[i+1] - cz[i-W] - cz[i+W]; s1 += l; s2 += l * l; n++;
+  }
+  const h = document.createElement('canvas'); h.width = 8; h.height = 8;
+  const hg = h.getContext('2d', {willReadFrequently:true}); hg.drawImage(img, 0, 0, 8, 8);
+  const p = hg.getImageData(0, 0, 8, 8).data, v = [];
+  for(let i = 0; i < 64; i++) v.push(p[i*4] + p[i*4+1] + p[i*4+2]);
+  const m = v.reduce((a, b) => a + b, 0) / 64;
+  return { media: soma / (W * H), foco: s2 / n - (s1 / n) * (s1 / n), hash: v.map(x => x > m ? 1 : 0).join('') };
+}
+function difer(a, b){ let n = 0; for(let i = 0; i < a.length; i++) if(a[i] !== b[i]) n++; return n; }
+function carimbar(img, it, quando){
+  const k = Math.min(1, 1024 / Math.max(img.width, img.height));
+  const W = Math.round(img.width * k), H = Math.round(img.height * k);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'); g.drawImage(img, 0, 0, W, H);
+  const f = Math.max(13, Math.round(W / 36)), faixa = Math.round(f * 3.4);
+  g.fillStyle = 'rgba(0,0,0,.62)'; g.fillRect(0, H - faixa, W, faixa);
+  g.fillStyle = '#fff'; g.font = '600 ' + f + 'px Segoe UI, Roboto, Arial, sans-serif'; g.textBaseline = 'top';
+  g.fillText(dataBR(quando) + ' ' + hora(quando) + ' · mat. ' + SS.mat + ' · ' + SS.nome, Math.round(f * .6), H - faixa + Math.round(f * .5));
+  g.fillText('ID ' + (it.id || '—') + ' · ' + (it.descricao || '') + (it.localizacao ? ' · ' + it.localizacao : ''), Math.round(f * .6), H - faixa + Math.round(f * 1.85));
+  return c.toDataURL('image/jpeg', .82);
+}
+/* data em que a foto foi TIRADA (EXIF); sem EXIF, a data do arquivo */
+async function dataExif(file){
+  try{
+    const v = new DataView(await file.slice(0, 131072).arrayBuffer());
+    if(v.getUint16(0) !== 0xFFD8) return null;
+    let o = 2;
+    while(o + 10 < v.byteLength){
+      const m = v.getUint16(o), len = v.getUint16(o + 2);
+      if(m === 0xFFE1 && v.getUint32(o + 4) === 0x45786966){
+        const t = o + 10, le = v.getUint16(t) === 0x4949;
+        const u16 = p => v.getUint16(p, le), u32 = p => v.getUint32(p, le);
+        const acha = (p, tag) => { const n = u16(p); for(let i = 0; i < n; i++){ const e = p + 2 + i * 12; if(u16(e) === tag) return e; } return -1; };
+        const ifd0 = t + u32(t + 4); let s = -1;
+        const ex = acha(ifd0, 0x8769);
+        if(ex >= 0) s = acha(t + u32(ex + 8), 0x9003);
+        if(s < 0) s = acha(ifd0, 0x0132);
+        if(s < 0) return null;
+        const off = t + u32(s + 8); let txt = '';
+        for(let i = 0; i < 19; i++) txt += String.fromCharCode(v.getUint8(off + i));
+        const d = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})/.exec(txt);
+        return d ? new Date(+d[1], +d[2] - 1, +d[3], +d[4], +d[5], +d[6]) : null;
+      }
+      if((m & 0xFF00) !== 0xFF00) break;
+      o += 2 + len;
+    }
+  }catch(_){}
+  return null;
+}
+async function receberFoto(i, file, galeria){
+  const agora = new Date();
+  const tirada = (await dataExif(file)) || new Date(file.lastModified || Date.now());
+  if(!mesmoDia(tirada, agora)) return { recusa: 'Foto recusada: ela é de ' + dataBR(tirada) + '. Use uma foto tirada hoje.', trava: 1 };
+  const img = await carregar(file), a = analisar(img);
+  if(a.foco < 45) return { recusa: 'Foto tremida ou fora de foco. Tire outra com o celular firme e o equipamento inteiro na foto.', trava: 4 };
+  let aviso = '';
+  if(a.media < 55) aviso = 'Foto escura. Aceita, mas se der, procure luz.';
+  else if(a.media > 230) aviso = 'Foto muito clara ou com reflexo. Aceita, mas confira se o equipamento aparece.';
+  for(const k in FOTO){
+    if(+k !== i && FOTO[k].hash && difer(FOTO[k].hash, a.hash) <= 4){ aviso = 'Esta foto parece igual à de "' + (ITENS[k].descricao || 'outro item') + '". Confira se fotografou o equipamento certo.'; break; }
+  }
+  return { url: carimbar(img, ITENS[i], agora), hash: a.hash, info: (galeria ? 'Galeria (de hoje)' : 'Câmera') + ' · ' + hora(agora), aviso };
+}
+
+/* ---------- regras ---------- */
+const st = i => S.it[i] || (S.it[i] = { q: '', c: '', obs: '' });
+function problema(i){
+  const it = ITENS[i], s = st(i), q = num(s.q), tem = it.qtd || 1;
+  if(s.q === '' ) return 'falta a quantidade';
+  if(isNaN(q) || q < 0 || q % 1) return 'quantidade inválida';
+  if(q > tem && !s.obs.trim()) return 'quantidade acima do que está no seu nome, sem justificativa';
+  if(q < tem && !s.obs.trim()) return 'faltando ' + (tem - q) + ': explique o que houve';
+  if(!s.c) return 'marque Conforme ou Não conforme';
+  if(s.c === 'nc' && !s.obs.trim()) return 'não conforme precisa de observação';
+  if(q > 0 && !FOTO[i]) return 'falta a foto';
+  return '';
+}
+const feitos = () => ITENS.filter((_, i) => !problema(i)).length;
+
+/* ---------- desenho ---------- */
+let ERRO_FOTO = {};
+function cardItem(i){
+  const it = ITENS[i], s = st(i), tem = it.qtd || 1, trav = !!S.fim, p = problema(i), q = num(s.q);
+  const precisaObs = s.c === 'nc' || (!isNaN(q) && q !== tem && s.q !== '');
+  const f = FOTO[i], ef = ERRO_FOTO[i];
+  let h = '<div class="item ' + (p ? '' : (s.c === 'nc' ? 'nc' : 'feito')) + '" data-i="' + i + '">'
+    + '<div class="it-topo"><div><div class="it-nome">' + esc(it.descricao || '—') + '</div>'
+    + '<div class="it-meta">ID ' + esc(it.id || '—') + ' · no seu nome: <b>' + tem + '</b>' + (it.localizacao ? ' · ' + esc(it.localizacao) : '') + (it.dataSaida ? ' · saída ' + esc(it.dataSaida) : '') + '</div></div>'
+    + '<span class="chip ' + (p ? '' : (s.c === 'nc' ? 'nc' : 'ok')) + '">' + (trav ? cadeado + ' ' : '') + (p ? 'Pendente' : (s.c === 'nc' ? 'Não conforme' : 'Conferido')) + '</span></div>'
+    + '<div class="linha"><div><span class="lbl">Quantidade</span><input inputmode="numeric" data-q="' + i + '" value="' + esc(s.q) + '" placeholder="' + tem + '"' + (trav ? ' disabled' : '') + '></div>'
+    + '<div class="seg"><button type="button" data-c="ok" data-ci="' + i + '" class="' + (s.c === 'ok' ? 'on-ok' : '') + '"' + (trav ? ' disabled' : '') + '>Conforme</button>'
+    + '<button type="button" data-c="nc" data-ci="' + i + '" class="' + (s.c === 'nc' ? 'on-nc' : '') + '"' + (trav ? ' disabled' : '') + '>Não conforme</button></div></div>';
+  if(!isNaN(q) && s.q !== '' && q > tem) h += '<div class="msg erro"><b>Trava 6:</b> no seu nome constam ' + tem + '. Para informar ' + q + ', justifique abaixo.</div>';
+  if(precisaObs || s.obs) h += '<div style="margin-top:8px"><span class="lbl">Observação' + (precisaObs ? ' (obrigatória)' : '') + '</span><textarea data-o="' + i + '"' + (trav ? ' disabled' : '') + '>' + esc(s.obs) + '</textarea></div>';
+  if(f) h += '<div class="foto"><img src="' + ver(i) + '" data-zoom="' + i + '" alt="Foto do equipamento"><div><div class="ok-txt">✓ Foto verificada</div><div class="it-meta">' + esc(f.info) + ' · carimbo com data, hora, matrícula e ID</div>' + (f.aviso ? '<div class="msg aviso">' + esc(f.aviso) + '</div>' : '') + '</div></div>';
+  if(ef) h += '<div class="msg erro"><b>Trava ' + ef.trava + ':</b> ' + esc(ef.msg) + '</div>';
+  if(!trav) h += '<div class="fotos"><label>📷 ' + (f ? 'Trocar foto' : 'Tirar foto') + '<input type="file" accept="image/*" capture="environment" data-f="' + i + '"></label>'
+    + '<label>🖼️ Galeria<input type="file" accept="image/*" data-f="' + i + '" data-gal="1"></label></div>';
+  return h + '</div>';
+}
+function render(){
+  const total = ITENS.length, ok = feitos(), termo = ($('busca') ? $('busca').value : '').trim().toUpperCase();
+  const foco = document.activeElement, idFoco = foco && (foco.dataset.q || foco.dataset.o), tipo = foco && (foco.dataset.q !== undefined ? 'q' : foco.dataset.o !== undefined ? 'o' : ''), pos = foco && foco.selectionStart;
+  let h = '<section class="panel"><div class="prog"><span>' + ok + ' de ' + total + ' conferidos</span>' + (S.fim ? '<span class="chip">' + cadeado + ' Finalizado ' + esc(S.fim) + '</span>' : '') + '</div>'
+    + '<div class="barra"><i style="width:' + (total ? Math.round(100 * ok / total) : 0) + '%"></i></div>'
+    + '<div style="margin-top:10px"><input type="search" id="busca" placeholder="Buscar equipamento ou ID" value="' + esc(termo) + '"></div>'
+    + '<div class="trava"><span class="n">1</span><span>Foto só de hoje. <b>2</b> Cada foto ganha carimbo com data, hora, matrícula e ID. <b>3</b> Foto repetida gera aviso. <b>4</b> Foto tremida é barrada.</span></div></section>';
+  if(S.fim){
+    h += '<section class="panel"><div class="trava"><span class="n">8</span><span>Checklist finalizado: tudo travado. No sistema real, só a foto com pendência do Almoxarifado ficaria aberta para trocar.</span></div>'
+      + '<span class="lbl" style="margin-top:10px">Histórico</span><ul class="hist">' + S.hist.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>'
+      + '<button type="button" class="btn" id="recomecar" style="margin-top:10px;width:100%">Recomeçar teste</button></section>';
+  }
+  ITENS.forEach((it, i) => {
+    if(termo && !((it.descricao || '').toUpperCase().includes(termo) || String(it.id || '').toUpperCase().includes(termo))) return;
+    h += cardItem(i);
+  });
+  if(!S.fim){
+    const pend = ITENS.map((it, i) => problema(i) ? (it.descricao || 'ID ' + it.id) + ': ' + problema(i) : '').filter(Boolean);
+    h += '<div class="fim">' + (pend.length ? '<div class="pend">Faltam ' + pend.length + ' item(ns). Ex.: ' + esc(pend[0]) + '</div>' : '')
+      + '<button type="button" class="btn pri" id="finalizar" style="width:100%"' + (pend.length ? ' disabled' : '') + '>Finalizar checklist (teste)</button></div>';
+  }
+  $('conteudo').innerHTML = h;
+  if(idFoco !== undefined && tipo){
+    const el = document.querySelector('[data-' + tipo + '="' + idFoco + '"]');
+    if(el){ el.focus(); try{ el.setSelectionRange(pos, pos); }catch(_){} }
+  } else if(foco && foco.id === 'busca'){ const b = $('busca'); b.focus(); b.setSelectionRange(b.value.length, b.value.length); }
+}
+
+/* ---------- eventos ---------- */
+$('conteudo').addEventListener('input', e => {
+  const t = e.target;
+  if(t.id === 'busca') return render();
+  if(t.dataset.q !== undefined){ st(+t.dataset.q).q = t.value.replace(/[^\d]/g, ''); guardar(); return render(); }
+  if(t.dataset.o !== undefined){ st(+t.dataset.o).obs = t.value; guardar(); return render(); }
+});
+$('conteudo').addEventListener('change', async e => {
+  const t = e.target; if(t.dataset.f === undefined || !t.files || !t.files[0]) return;
+  const i = +t.dataset.f; delete ERRO_FOTO[i];
+  try{
+    const r = await receberFoto(i, t.files[0], !!t.dataset.gal);
+    if(r.recusa){ ERRO_FOTO[i] = { msg: r.recusa, trava: r.trava }; }
+    else { soltar(i); FOTO[i] = r; await salvarFoto(i, r); }
+  }catch(_){ ERRO_FOTO[i] = { msg: 'Não consegui ler esta imagem. Tente outra.', trava: 4 }; }
+  t.value = ''; render();
+});
+$('conteudo').addEventListener('click', async e => {
+  const b = e.target.closest('button, img[data-zoom]'); if(!b) return;
+  if(b.dataset.zoom !== undefined){ $('zoomImg').src = ver(+b.dataset.zoom); return $('zoom').showModal(); }
+  if(b.dataset.ci !== undefined){ const s = st(+b.dataset.ci); s.c = s.c === b.dataset.c ? '' : b.dataset.c; guardar(); return render(); }
+  if(b.id === 'finalizar'){
+    const agora = new Date(), nc = ITENS.filter((_, i) => st(i).c === 'nc').length;
+    S.fim = dataBR(agora) + ' ' + hora(agora);
+    S.hist.push(S.fim + ' · ' + SS.nome + ' finalizou o checklist (' + ITENS.length + ' itens, ' + Object.keys(FOTO).length + ' fotos, ' + nc + ' não conforme)');
+    S.hist.push('No sistema real: Almoxarifado avalia as fotos até terça 14:00; correção até quarta 14:00.');
+    guardar(); window.scrollTo(0, 0); return render();
+  }
+  if(b.id === 'recomecar'){
+    S = novo(S.assin); for(const k in FOTO){ soltar(k); delete FOTO[k]; } ERRO_FOTO = {};
+    await limparFotos(); guardar(); return render();
+  }
+});
+$('zoom').addEventListener('click', () => $('zoom').close());
+
+/* ---------- início ---------- */
+(async function(){
+  await abrirDB();
+  const r = await consultar();
+  if(!r){ $('conteudo').innerHTML = '<div class="panel estado">Sem conexão com o servidor. Esta consulta precisa de internet.</div>'; return; }
+  if(r.sessao === false){ $('conteudo').innerHTML = '<div class="panel estado">Sessão expirada. Entre de novo pelo menu.</div>'; setTimeout(() => location.replace('../index.html'), 2200); return; }
+  if(!r.ok){ $('conteudo').innerHTML = '<div class="panel estado">' + esc(r.erro || 'Não foi possível consultar agora.') + '</div>'; return; }
+  ITENS = (r.itens || []).map(x => ({ id: x.id, descricao: x.descricao, qtd: Math.max(1, Math.round(+x.qtd || 1)), localizacao: x.localizacao, dataSaida: x.dataSaida }));
+  if(!ITENS.length){ $('conteudo').innerHTML = '<div class="panel estado">Nenhum equipamento no seu nome no momento. Nada para conferir.</div>'; return; }
+  /* lista mudou ou virou o dia: começa do zero */
+  const assin = ITENS.map(x => x.id + ':' + x.qtd).join('|');
+  try{ S = JSON.parse(localStorage.getItem(KEY) || 'null'); }catch(_){ S = null; }
+  if(!S || S.assin !== assin || S.dia !== dataBR(new Date())){ S = novo(assin); await limparFotos(); guardar(); }
+  else await carregarFotos();
+  render();
+})();
+})();
+</script>
+</body>
+</html>

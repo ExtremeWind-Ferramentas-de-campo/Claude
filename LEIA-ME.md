@@ -2,6 +2,26 @@
 
 ## Histórico de versões
 
+### v1.5.0 — 21/12/2026 — TESTE: checklist dos equipamentos individuais com travas
+
+- **Página nova, só para teste:** `meus-dados/checklist-equipamentos-teste.html`. Fica
+  **fora do menu** e abre só pelo link. Nada muda no checklist de materiais nem em
+  Meus Equipamentos.
+- **Lista:** os equipamentos no nome do técnico logado, pela mesma consulta de Meus
+  Equipamentos (`meusEquipamentos`, só leitura). Não dá para incluir nem tirar item.
+- **Travas no preenchimento:**
+  - nome (do login) e data (hoje) travados;
+  - quantidade acima do que está no nome, ou faltando, só com observação;
+  - Conforme / Não conforme; não conforme exige observação;
+  - foto obrigatória (quando a quantidade é maior que 0): só foto de hoje, foto tremida
+    barrada, aviso de foto escura ou repetida, carimbo com data, hora, matrícula, nome,
+    ID e local gravado na imagem;
+  - depois de "Finalizar", tudo trava e aparece o histórico.
+- **Não grava nada no servidor.** Quantidades ficam no `localStorage` e fotos no
+  IndexedDB do próprio celular; zera ao virar o dia, se a lista do técnico mudar ou em
+  "Recomeçar teste".
+- **Para retirar:** apagar o arquivo. Nada no Apps Script nem no `sw.js`.
+
 ### v1.4.0 — 10/12/2026 — RDO: lembrete de reparo que ficou parado
 
 - **Problema:** o técnico começa um reparo numa blade, para no meio para atender outro
