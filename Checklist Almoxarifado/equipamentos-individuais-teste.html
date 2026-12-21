@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<script src="../guard.js"></script>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://script.google.com https://script.googleusercontent.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#1d7a4b">
+<meta name="robots" content="noindex">
+<title>Equipamentos Individuais (TESTE) | Extreme Wind</title>
+<link rel="manifest" href="../manifest.json">
+<link rel="apple-touch-icon" href="../icon-192.png">
+<!--
+  TESTE — checklist de Equipamentos Individuais (o mesmo do forms.app
+  "checklistquipamentosindividuais", mesmas perguntas) com travas no
+  preenchimento. Página separada, fora do menu, aberta só pelo link. O card
+  atual continua abrindo o forms.app.
+
+  Lê "Meus Equipamentos" do técnico logado (ação meusEquipamentos, só
+  leitura) para saber quais equipamentos estão no nome dele. NÃO grava nada
+  no servidor: respostas no localStorage e fotos no IndexedDB do celular.
+
+  Travas:
+   1 foto só de hoje            2 carimbo na foto (data, hora, matrícula, item)
+   3 mesma foto em dois itens ou igual à do envio anterior: barrada
+   4 foto tremida ou preta: barrada; escura/clara: aviso
+   5 nome, data e semana travados; equipamento que não está no nome do
+     técnico só entra com justificativa
+   6 resposta "não conforme" exige observação no item
+   8 depois de finalizar, tudo trava
+-->
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  :root{--ink:#0e2033;--mut:#4f6273;--card:#fff;--line:#e2e8f0;--lock:#eef2f6;--cor:#1d7a4b;--cor-forte:#145536;--erro:#b02a1e;--alerta:#c26a12;
+        --ff:'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif}
+  body{font-family:var(--ff);color:var(--ink);background:linear-gradient(180deg,#6db3ef 0,#eaf6ff 340px) fixed;min-height:100vh}
+  .teste{position:sticky;top:0;z-index:5;background:#c26a12;color:#fff;font-weight:700;font-size:13px;text-align:center;padding:7px 10px}
+  .wrap{max-width:640px;margin:0 auto;padding:14px 12px 40px}
+  header{display:flex;align-items:center;gap:10px;margin:6px 0 12px}
+  header a{color:#fff;text-decoration:none;font-weight:700;background:rgba(14,32,51,.35);border-radius:10px;padding:8px 12px;font-size:14px;flex:none}
+  h1{font-size:19px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.25);line-height:1.2}
+  .panel{background:rgba(255,255,255,.92);border-radius:16px;padding:14px;margin-bottom:12px;box-shadow:0 10px 30px rgba(9,34,64,.12)}
+  .lbl{font-size:12px;font-weight:700;color:var(--mut);display:block;margin-bottom:4px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .full{grid-column:1/-1}
+  .fixo{border:1px solid var(--line);border-radius:10px;background:var(--lock);min-height:44px;padding:6px 10px;display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600}
+  .trava{display:flex;gap:8px;align-items:flex-start;background:#0e2033;color:#fff;border-radius:10px;padding:8px 10px;font-size:12.5px;line-height:1.4;margin-top:8px}
+  .trava .n{flex:none;background:#ffd166;color:#0e2033;font-weight:800;border-radius:50%;width:20px;height:20px;display:grid;place-items:center;font-size:12px}
+  input[type=text],select,textarea{font:inherit;font-size:16px;width:100%;min-height:44px;border:1px solid #c9d2db;border-radius:10px;padding:0 10px;background:#fff;color:var(--ink)}
+  textarea{min-height:64px;padding:8px 10px;font-size:15px}
+  input:disabled,select:disabled,textarea:disabled{background:var(--lock);color:var(--ink)}
+  .eq{background:var(--card);border:1px solid var(--line);border-left:5px solid #c9d2db;border-radius:14px;padding:12px;margin-top:12px}
+  .eq.ok{border-left-color:var(--cor)}.eq.nc{border-left-color:var(--erro)}.eq.na{border-left-color:#9aa6b2;opacity:.85}
+  .eq-topo{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+  .eq-nome{font-weight:800;font-size:16px}
+  .eq-meta{font-size:12.5px;color:var(--mut);margin-top:3px}
+  .eq-meta.fora{color:var(--alerta);font-weight:700}
+  .chip{flex:none;font-size:11.5px;font-weight:800;border-radius:20px;padding:3px 8px;background:var(--lock);color:var(--mut);display:inline-flex;gap:4px;align-items:center}
+  .chip.ok{background:#e3f3e8;color:var(--cor-forte)}.chip.nc{background:#fbe5e2;color:var(--erro)}
+  .q{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+  .q:first-of-type{border-top:0}
+  .q.ruim .txt{color:var(--erro);font-weight:700}
+  .seg{display:flex;gap:4px}
+  .seg button,.btn{font:inherit;font-weight:700;min-height:40px;border-radius:10px;border:1px solid #c9d2db;background:#fff;color:var(--ink);cursor:pointer;padding:0 10px;font-size:13px}
+  .seg button.on{background:#0e2033;border-color:#0e2033;color:#fff}
+  .seg button.on.mau{background:var(--erro);border-color:var(--erro)}
+  .seg button.on.bom{background:var(--cor);border-color:var(--cor)}
+  .btn.pri{background:var(--cor);border-color:var(--cor);color:#fff;min-height:48px;font-size:15px}
+  .btn:disabled,.seg button:disabled{opacity:.55;cursor:not-allowed}
+  .campo{margin-top:10px}
+  .foto-blk{margin-top:10px;border-top:1px dashed var(--line);padding-top:10px}
+  .foto-tit{font-size:13px;font-weight:800}
+  .fotos{display:flex;gap:8px;margin-top:6px}
+  .fotos label{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;border-radius:10px;border:1px dashed var(--cor);color:var(--cor-forte);font-weight:700;cursor:pointer;font-size:14px}
+  .fotos input{display:none}
+  .foto{margin-top:8px;display:flex;gap:10px;align-items:flex-start}
+  .foto img{width:104px;height:104px;object-fit:cover;border-radius:10px;border:1px solid var(--line);cursor:zoom-in;flex:none}
+  .ok-txt{color:var(--cor-forte);font-weight:700;font-size:13px}
+  .msg{font-size:13px;margin-top:8px;border-radius:10px;padding:8px 10px;line-height:1.4}
+  .msg.erro{background:#fbe5e2;color:var(--erro)}.msg.aviso{background:#fff1dc;color:#7a4306}.msg.info{background:#e8f1fb;color:#174a7c}
+  .naoTenho{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+  .fim{position:sticky;bottom:0;background:rgba(255,255,255,.97);border-top:1px solid var(--line);padding:10px 12px;margin:12px -12px 0}
+  .pend{font-size:13px;color:var(--erro);margin-bottom:8px}
+  .prog{display:flex;justify-content:space-between;font-weight:700;font-size:14px}
+  .barra{height:8px;border-radius:6px;background:var(--line);overflow:hidden;margin-top:6px}.barra i{display:block;height:100%;background:var(--cor)}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px}
+  td,th{border:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}
+  th{background:var(--lock);font-size:11.5px}
+  .hist li{font-size:13px;margin:4px 0 0 18px}
+  .estado{text-align:center;padding:24px 10px;color:var(--mut);font-weight:600}
+  dialog{border:0;border-radius:14px;padding:0;max-width:94vw;background:#000}dialog img{display:block;max-width:94vw;max-height:84vh}
+  dialog::backdrop{background:rgba(0,0,0,.7)}
+  footer{text-align:center;font-size:12px;color:var(--mut);margin-top:16px}
+</style>
+</head>
+<body>
+<div class="teste">TESTE · nada é enviado ao sistema · o card atual continua no forms.app</div>
+<div class="wrap">
+  <header><a href="almoxarifado-seguranca.html">‹ Voltar</a><h1>Equipamentos Individuais<br><small style="font-size:13px;font-weight:600">Trabalhos internos e plataforma — EPI do técnico</small></h1></header>
+  <div id="app"><div class="panel estado">Carregando…</div></div>
+  <footer>Extreme Wind Blade Services · página de teste</footer>
+</div>
+<dialog id="zoom"><img id="zoomImg" alt="Foto ampliada"></dialog>
+
+<script>
+'use strict';
+(function(){
+const ENDPOINT = "https://script.google.com/macros/s/AKfycbxoOpV339g76UpYa7sO28C6lS99TAz7po2c0dNAk0i1X1HgsyKC_KXIuuBAS7qbBzLG/exec";
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hora = d => d.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'});
+const dataBR = d => d.toLocaleDateString('pt-BR');
+const cadeado = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+
+function sessao(){
+  try{ const s = JSON.parse(localStorage.getItem('ew_sessao') || 'null'); return (s && s.token && s.exp > Date.now()) ? s : null; }catch(_){ return null; }
+}
+const SS = sessao();
+if(!SS){ location.replace('../index.html'); return; }
+
+/* Semana do relatório: a janela vai de quarta a terça e leva o número ISO da
+   quinta-feira dela (igual ao RELATÓRIO CHECK LIST: W50 = 10/12 a 15/12). */
+function semanaRelatorio(d){
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const dia = x.getDay();                                   /* 0 dom … 6 sáb */
+  x.setDate(x.getDate() + (dia === 3 ? 1 : -((dia + 3) % 7)));   /* quinta da janela */
+  const t = new Date(Date.UTC(x.getFullYear(), x.getMonth(), x.getDate()));
+  t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
+  const ini = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+  return 'W' + Math.ceil(((t - ini) / 864e5 + 1) / 7);
+}
+const HOJE = new Date(), SEMANA = semanaRelatorio(HOJE);
+
+/* ---------- o formulário (mesmas perguntas do forms.app) ----------
+   bom: resposta esperada de equipamento em ordem. Qualquer outra (menos N/A)
+   marca o equipamento como NÃO CONFORME. */
+const SN = ['SIM','NÃO'], CNA = ['CONFORME','NÃO CONFORME','N/A'];
+const P5 = [['Apresenta fissuras?','NÃO'],['Há sinais de deformação ou corrosão?','NÃO'],['As partes móveis estão funcionando corretamente?','SIM'],['O funcionamento está de acordo com o fabricante?','SIM'],['O equipamento está apto para trabalhar?','SIM']];
+const EQ = [
+  { k:'cinto', nome:'Cinto de Segurança', acha:/CINTO(?!.*ALPINISMO)/, op:SN,
+    campos:[['fab','Fabricante',['HAILO','AVANTI','HONEYWELL','DBI']],['serie','Nº série/CA do cinto']],
+    perg:[['As costuras estão em bom estado?','SIM'],['A fivela está íntegra e sem fissuras ou desgaste?','SIM'],['Apresenta contaminação por produtos químicos?','NÃO'],['As fitas estão em bom estado, sem cortes ou desgaste?','SIM'],['Está apto para trabalhar?','SIM']],
+    fotos:[['etq','Foto da etiqueta nº série/CA do cinto'],['eq','Foto do cinto de segurança']] },
+  { k:'trava', nome:'Trava-quedas', acha:/TRAVA.?QUEDAS(?!.*ULTRASAFE)/, op:SN,
+    campos:[['serie','Nº de série do trava-quedas'],['fab','Fabricante do trava-quedas']], perg:P5,
+    fotos:[['etq','Foto da etiqueta nº série/CA do trava-quedas'],['eq','Foto do trava-quedas de segurança']] },
+  { k:'taly', nome:'Talabarte de Segurança (Y)', acha:/TALABARTE(?!.*POSICION)/, op:SN,
+    campos:[['serie','Nº de série do talabarte Y']], perg:P5,
+    fotos:[['etq','Foto da etiqueta nº série/CA do talabarte Y'],['eq','Foto do talabarte Y de segurança']] },
+  { k:'talp', nome:'Talabarte de Posicionamento', acha:/TALABARTE.*POSICION/, op:SN,
+    campos:[], perg:P5, fotos:[['eq','Foto do talabarte de posicionamento']] },
+  { k:'kit', nome:'Kit Resgate', acha:/RESGATE/, op:SN,
+    campos:[['fab','Fabricante do kit resgate',['HONEYWELL','DBI']],['serie','Número de série do kit resgate'],['corda','Comprimento da corda (m)',['150 METROS','140 METROS','122 METROS']]],
+    perg:[['Estado geral do kit de resgate','SIM'],['Mosquetões e conectores','SIM'],['Ausência de trincas, deformações ou corrosão','SIM'],['Armazenamento adequado','SIM'],['Identificação do fabricante legível','SIM'],['Apto para uso','SIM']],
+    fotos:[['eq','Foto do kit resgate com seu número de série']] },
+  { k:'maca', nome:'Maca Envelope', acha:/MACA/, op:CNA,
+    campos:[], perg:[['Estrutura sem trincas, rasgos ou deformações','CONFORME'],['Material flexível íntegro','CONFORME'],['Zíperes, fivelas, bags e velcros','CONFORME'],['Pontos de içamento íntegros','CONFORME'],['Apto para uso','CONFORME']],
+    fotos:[['eq','Foto da maca envelope']] },
+  { k:'lant', nome:'Lanterna para Capacete', acha:/LANTERNA/, op:SN,
+    campos:[], perg:[['As partes móveis estão funcionando corretamente?','SIM'],['O funcionamento está de acordo com o fabricante?','SIM'],['O equipamento está apto para trabalhar?','SIM']],
+    fotos:[['eq','Foto da lanterna para capacete']] },
+  { k:'loto', nome:'Cadeado LOTO + Plaquinha', acha:/CADEADO/, op:CNA,
+    campos:[], perg:[['As partes móveis estão funcionando corretamente?','CONFORME'],['O funcionamento está de acordo com o fabricante?','CONFORME'],['O equipamento está apto para trabalhar?','CONFORME']],
+    fotos:[['eq','Foto do cadeado LOTO + plaquinha']] }
+];
+
+/* ---------- estado ---------- */
+const KEY = 'ew_teste_ei_' + SS.mat, KEY_ANT = 'ew_teste_ei_ant_' + SS.mat;
+let S = null, MEUS = null, LOCAIS = [], CONSULTANDO = true;
+const FOTO = {};    /* 'k|f' -> {url, hash, info, aviso} */
+const VER = {};     /* 'k|f' -> blob: para exibir */
+let ERR = {};
+function novo(){ return { dia: dataBR(HOJE), sem: SEMANA, local: '', obs: '', eq: {}, fim: null, hist: [] }; }
+function guardar(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(_){} }
+const E = k => S.eq[k] || (S.eq[k] = { r: {}, c: {}, tem: '', just: '', obs: '' });
+function anteriores(){ try{ return JSON.parse(localStorage.getItem(KEY_ANT) || 'null'); }catch(_){ return null; } }
+
+/* fotos no IndexedDB (grandes demais para o localStorage) */
+let DB = null;
+function abrirDB(){ return new Promise(ok => { try{ const r = indexedDB.open('ew_teste_ei', 1); r.onupgradeneeded = () => r.result.createObjectStore('f'); r.onsuccess = () => { DB = r.result; ok(); }; r.onerror = () => ok(); }catch(_){ ok(); } }); }
+function dbOp(modo, fn){ return new Promise(ok => { if(!DB) return ok(null); try{ const t = DB.transaction('f', modo), r = fn(t.objectStore('f')); t.oncomplete = () => ok(r && r.result); t.onerror = () => ok(null); }catch(_){ ok(null); } }); }
+const chaveDB = id => SS.mat + '|' + id;
+async function carregarFotos(){ for(const e of EQ) for(const f of e.fotos){ const id = e.k + '|' + f[0], v = await dbOp('readonly', s => s.get(chaveDB(id))); if(v) FOTO[id] = v; } }
+const salvarFoto = (id, v) => dbOp('readwrite', s => s.put(v, chaveDB(id)));
+const apagarFoto = id => dbOp('readwrite', s => s.delete(chaveDB(id)));
+function ver(id){
+  if(VER[id]) return VER[id];
+  const b = atob(FOTO[id].url.split(',')[1]), u = new Uint8Array(b.length);
+  for(let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+  return (VER[id] = URL.createObjectURL(new Blob([u], {type:'image/jpeg'})));
+}
+function soltar(id){ if(VER[id]){ URL.revokeObjectURL(VER[id]); delete VER[id]; } }
+
+/* ---------- Meus Equipamentos (só leitura) ---------- */
+function jsonp(){
+  return new Promise(resolve => {
+    const cb = '__ei' + Date.now(); let pronto = false;
+    window[cb] = j => { pronto = true; resolve(j); try{ delete window[cb]; }catch(_){} };
+    const sc = document.createElement('script');
+    sc.src = ENDPOINT + '?acao=meusEquipamentos&token=' + encodeURIComponent(SS.token) + '&callback=' + cb;
+    sc.onerror = () => { if(!pronto) resolve(null); };
+    document.head.appendChild(sc);
+    setTimeout(() => { if(!pronto) resolve(null); }, 30000);
+  });
+}
+async function consultar(){
+  let r = null;
+  try{ const res = await fetch(ENDPOINT, {method:'POST', body: JSON.stringify({acao:'meusEquipamentos', token: SS.token})}); r = await res.json(); }catch(_){ r = null; }
+  if(!r) r = await jsonp();
+  return r;
+}
+function semAcento(s){ return String(s || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+function noNome(e){ if(!MEUS) return null; return MEUS.filter(x => e.acha.test(semAcento(x.descricao))); }
+
+/* ---------- foto: data, foco, luz, repetida e carimbo ---------- */
+function mesmoDia(a, b){ return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
+async function carregar(file){
+  try{ return await createImageBitmap(file); }
+  catch(_){ return await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('img')); i.src = URL.createObjectURL(file); }); }
+}
+function analisar(img){
+  const W = 360, H = Math.max(1, Math.round(img.height * W / img.width));
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d', {willReadFrequently:true}); g.drawImage(img, 0, 0, W, H);
+  const d = g.getImageData(0, 0, W, H).data, cz = new Float32Array(W * H);
+  let soma = 0;
+  for(let i = 0; i < W * H; i++){ const v = .299 * d[i*4] + .587 * d[i*4+1] + .114 * d[i*4+2]; cz[i] = v; soma += v; }
+  let s1 = 0, s2 = 0, n = 0;
+  for(let y = 1; y < H - 1; y++) for(let x = 1; x < W - 1; x++){ const i = y * W + x, l = 4 * cz[i] - cz[i-1] - cz[i+1] - cz[i-W] - cz[i+W]; s1 += l; s2 += l * l; n++; }
+  const h = document.createElement('canvas'); h.width = 8; h.height = 8;
+  const hg = h.getContext('2d', {willReadFrequently:true}); hg.drawImage(img, 0, 0, 8, 8);
+  const p = hg.getImageData(0, 0, 8, 8).data, v = [];
+  for(let i = 0; i < 64; i++) v.push(p[i*4] + p[i*4+1] + p[i*4+2]);
+  const m = v.reduce((a, b) => a + b, 0) / 64;
+  return { media: soma / (W * H), foco: s2 / n - (s1 / n) * (s1 / n), hash: v.map(x => x > m ? 1 : 0).join('') };
+}
+function difer(a, b){ let n = 0; for(let i = 0; i < a.length; i++) if(a[i] !== b[i]) n++; return n; }
+function carimbar(img, titulo, quando){
+  const k = Math.min(1, 1024 / Math.max(img.width, img.height));
+  const W = Math.round(img.width * k), H = Math.round(img.height * k);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'); g.drawImage(img, 0, 0, W, H);
+  const f = Math.max(13, Math.round(W / 36)), faixa = Math.round(f * 3.4);
+  g.fillStyle = 'rgba(0,0,0,.62)'; g.fillRect(0, H - faixa, W, faixa);
+  g.fillStyle = '#fff'; g.font = '600 ' + f + 'px Segoe UI, Roboto, Arial, sans-serif'; g.textBaseline = 'top';
+  g.fillText(dataBR(quando) + ' ' + hora(quando) + ' · ' + SEMANA + ' · mat. ' + SS.mat + ' · ' + SS.nome, Math.round(f * .6), H - faixa + Math.round(f * .5));
+  g.fillText(titulo + (S.local ? ' · ' + S.local : ''), Math.round(f * .6), H - faixa + Math.round(f * 1.85));
+  return c.toDataURL('image/jpeg', .82);
+}
+async function dataExif(file){
+  try{
+    const v = new DataView(await file.slice(0, 131072).arrayBuffer());
+    if(v.getUint16(0) !== 0xFFD8) return null;
+    let o = 2;
+    while(o + 10 < v.byteLength){
+      const m = v.getUint16(o), len = v.getUint16(o + 2);
+      if(m === 0xFFE1 && v.getUint32(o + 4) === 0x45786966){
+        const t = o + 10, le = v.getUint16(t) === 0x4949;
+        const u16 = p => v.getUint16(p, le), u32 = p => v.getUint32(p, le);
+        const acha = (p, tag) => { const n = u16(p); for(let i = 0; i < n; i++){ const e = p + 2 + i * 12; if(u16(e) === tag) return e; } return -1; };
+        const ifd0 = t + u32(t + 4); let s = -1;
+        const ex = acha(ifd0, 0x8769);
+        if(ex >= 0) s = acha(t + u32(ex + 8), 0x9003);
+        if(s < 0) s = acha(ifd0, 0x0132);
+        if(s < 0) return null;
+        const off = t + u32(s + 8); let txt = '';
+        for(let i = 0; i < 19; i++) txt += String.fromCharCode(v.getUint8(off + i));
+        const d = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})/.exec(txt);
+        return d ? new Date(+d[1], +d[2] - 1, +d[3], +d[4], +d[5], +d[6]) : null;
+      }
+      if((m & 0xFF00) !== 0xFF00) break;
+      o += 2 + len;
+    }
+  }catch(_){}
+  return null;
+}
+function tituloFoto(id){ const [k, f] = id.split('|'), e = EQ.find(x => x.k === k); return (e.fotos.find(x => x[0] === f) || [,''])[1]; }
+async function receberFoto(id, file, galeria){
+  const agora = new Date();
+  const tirada = (await dataExif(file)) || new Date(file.lastModified || Date.now());
+  if(!mesmoDia(tirada, agora)) return { recusa: 'Foto recusada: ela é de ' + dataBR(tirada) + '. Use uma foto tirada hoje.', trava: 1 };
+  const img = await carregar(file), a = analisar(img);
+  if(a.media < 25) return { recusa: 'Foto preta ou escura demais: não dá para ver o equipamento. Procure luz e tire outra.', trava: 4 };
+  if(a.foco < 45) return { recusa: 'Foto tremida ou fora de foco. Tire outra com o celular firme.', trava: 4 };
+  for(const o in FOTO){
+    if(o !== id && FOTO[o].hash && difer(FOTO[o].hash, a.hash) <= 3)
+      return { recusa: 'É a mesma foto já usada em "' + tituloFoto(o) + '". Cada item precisa da sua própria foto.', trava: 3 };
+  }
+  const ant = anteriores();
+  if(ant && ant.hashes && ant.hashes.some(h => difer(h, a.hash) <= 3))
+    return { recusa: 'Esta foto é igual a uma do seu envio anterior (' + esc(ant.sem) + '). Tire uma foto nova.', trava: 3 };
+  let aviso = '';
+  if(a.media < 55) aviso = 'Foto escura. Aceita, mas confira se o equipamento aparece.';
+  else if(a.media > 230) aviso = 'Foto muito clara ou com reflexo. Aceita, mas confira se a etiqueta aparece.';
+  for(const o in FOTO){ if(o !== id && FOTO[o].hash && difer(FOTO[o].hash, a.hash) <= 7){ aviso = 'Esta foto parece com a de "' + tituloFoto(o) + '". Confira se fotografou o item certo.'; break; } }
+  return { url: carimbar(img, tituloFoto(id), agora), hash: a.hash, info: (galeria ? 'Galeria (de hoje)' : 'Câmera') + ' · ' + hora(agora), aviso };
+}
+
+/* ---------- regras ---------- */
+function situacao(e){
+  const s = E(e.k), lista = noNome(e);
+  if(s.tem === 'nao') return { na: true };
+  if(lista && !lista.length && s.tem !== 'sim') return { falta: 'diga se tem ou não este equipamento' };
+  if(lista && !lista.length && s.tem === 'sim' && !s.just.trim()) return { falta: 'justifique: o equipamento não está no seu nome' };
+  for(const c of e.campos){ if(!(s.c[c[0]] || '').trim()) return { falta: 'preencha ' + c[1].toLowerCase() }; }
+  let nc = [];
+  for(let i = 0; i < e.perg.length; i++){
+    const r = s.r[i];
+    if(!r) return { falta: 'responda "' + e.perg[i][0] + '"' };
+    if(r !== 'N/A' && r !== e.perg[i][1]) nc.push(e.perg[i][0]);
+  }
+  if(nc.length && !s.obs.trim()) return { falta: 'não conforme: descreva o problema na observação do item', nc };
+  for(const f of e.fotos){ if(!FOTO[e.k + '|' + f[0]]) return { falta: 'falta a ' + f[1].toLowerCase(), nc }; }
+  return { ok: true, nc };
+}
+function pendencias(){
+  const p = [];
+  if(!S.local.trim()) p.push('Local: informe o parque');
+  EQ.forEach(e => { const s = situacao(e); if(s.falta) p.push(e.nome + ': ' + s.falta); });
+  return p;
+}
+
+/* ---------- desenho ---------- */
+function blocoFoto(e, f, trav){
+  const id = e.k + '|' + f[0], ft = FOTO[id], er = ERR[id];
+  let h = '<div class="foto-blk"><div class="foto-tit">' + esc(f[1]) + '</div>';
+  if(ft) h += '<div class="foto"><img src="' + ver(id) + '" data-zoom="' + esc(id) + '" alt=""><div><div class="ok-txt">✓ Foto verificada</div><div class="eq-meta">' + esc(ft.info) + ' · carimbo com data, hora, semana e matrícula</div>' + (ft.aviso ? '<div class="msg aviso">' + esc(ft.aviso) + '</div>' : '') + '</div></div>';
+  if(er) h += '<div class="msg erro"><b>Trava ' + er.trava + ':</b> ' + esc(er.msg) + '</div>';
+  if(!trav) h += '<div class="fotos"><label>📷 ' + (ft ? 'Trocar foto' : 'Tirar foto') + '<input type="file" accept="image/*" capture="environment" data-f="' + esc(id) + '"></label><label>🖼️ Galeria<input type="file" accept="image/*" data-f="' + esc(id) + '" data-gal="1"></label></div>';
+  return h + '</div>';
+}
+function cardEq(e){
+  const s = E(e.k), sit = situacao(e), trav = !!S.fim, lista = noNome(e), dis = trav ? ' disabled' : '';
+  const cls = sit.na ? 'na' : sit.ok ? (sit.nc.length ? 'nc' : 'ok') : '';
+  const chip = sit.na ? '<span class="chip">Não tenho</span>' : sit.ok ? (sit.nc.length ? '<span class="chip nc">Não conforme</span>' : '<span class="chip ok">Conforme</span>') : '<span class="chip">Pendente</span>';
+  let h = '<div class="eq ' + cls + '"><div class="eq-topo"><div><div class="eq-nome">' + esc(e.nome) + '</div>';
+  if(lista === null && CONSULTANDO) h += '<div class="eq-meta">Conferindo no almoxarifado…</div>';
+  else if(lista === null) h += '<div class="eq-meta">Sem a lista do almoxarifado agora: conferência de "no seu nome" desligada.</div>';
+  else if(lista.length) h += '<div class="eq-meta">No seu nome: ' + lista.map(x => esc(x.descricao) + (x.id ? ' (ID ' + esc(x.id) + ')' : '')).join(' · ') + '</div>';
+  else h += '<div class="eq-meta fora">⚠ Não está no seu nome no almoxarifado</div>';
+  h += '</div>' + (trav ? cadeado : '') + chip + '</div>';
+  if(lista && !lista.length){
+    h += '<div class="trava"><span class="n">5</span><span>Este equipamento não consta no seu nome. Se você não tem, marque "Não tenho". Se tem, preencha e explique de onde veio.</span></div>'
+      + '<div class="naoTenho"><button type="button" class="btn' + (s.tem === 'nao' ? ' pri' : '') + '" data-tem="nao" data-k="' + e.k + '"' + dis + '>Não tenho</button>'
+      + '<button type="button" class="btn' + (s.tem === 'sim' ? ' pri' : '') + '" data-tem="sim" data-k="' + e.k + '"' + dis + '>Tenho, mas não está no meu nome</button></div>';
+    if(s.tem === 'sim') h += '<div class="campo"><span class="lbl">De onde veio este equipamento? (obrigatório)</span><textarea data-just="' + e.k + '"' + dis + '>' + esc(s.just) + '</textarea></div>';
+    if(s.tem !== 'sim') return h + '</div>';
+  }
+  if(e.campos.length){
+    h += '<div class="grid2 campo">';
+    e.campos.forEach(c => {
+      const v = s.c[c[0]] || '';
+      h += '<div' + (e.campos.length === 1 ? ' class="full"' : '') + '><span class="lbl">' + esc(c[1]) + '</span>';
+      h += c[2] ? '<select data-campo="' + e.k + '|' + c[0] + '"' + dis + '><option value="">Selecione…</option>' + c[2].map(o => '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>').join('') + '</select>'
+                : '<input type="text" data-campo="' + e.k + '|' + c[0] + '" value="' + esc(v) + '"' + dis + '>';
+      h += '</div>';
+    });
+    h += '</div>';
+  }
+  h += '<div class="campo">';
+  e.perg.forEach((p, i) => {
+    const r = s.r[i], ruim = r && r !== 'N/A' && r !== p[1];
+    h += '<div class="q' + (ruim ? ' ruim' : '') + '"><span class="txt">' + esc(p[0]) + '</span><div class="seg">'
+      + e.op.map(o => '<button type="button" data-r="' + e.k + '|' + i + '" data-v="' + esc(o) + '" class="' + (r === o ? 'on ' + (o === 'N/A' ? '' : o === p[1] ? 'bom' : 'mau') : '') + '"' + dis + '>' + (o === 'NÃO CONFORME' ? 'NC' : o === 'CONFORME' ? 'C' : esc(o)) + '</button>').join('')
+      + '</div></div>';
+  });
+  h += '</div>';
+  if((sit.nc && sit.nc.length) || s.obs) h += '<div class="campo"><span class="lbl">Observação do item' + (sit.nc && sit.nc.length ? ' (obrigatória: há resposta não conforme)' : '') + '</span><textarea data-obs="' + e.k + '"' + dis + '>' + esc(s.obs) + '</textarea></div>';
+  e.fotos.forEach(f => { h += blocoFoto(e, f, trav); });
+  return h + '</div>';
+}
+function linhaRelatorio(){
+  const ncs = EQ.filter(e => { const s = situacao(e); return s.ok && s.nc.length; });
+  const fotos = Object.keys(FOTO).length;
+  const obs = [S.obs.trim()].concat(EQ.map(e => E(e.k).obs.trim() ? e.nome + ': ' + E(e.k).obs.trim() : '')).concat(EQ.map(e => E(e.k).tem === 'sim' ? e.nome + ' fora do nome: ' + E(e.k).just.trim() : '')).filter(Boolean).join(' | ') || '-';
+  return { sem: S.sem, data: S.fim, tec: SS.nome, parque: S.local, eq: ncs.length ? ncs.map(e => e.nome).join(' ; ') : '-',
+           chk: ncs.length ? (ncs.length === 1 ? ncs[0].nome + ': NÃO CONFORME' : ncs.length + ' itens: NÃO CONFORME') : 'Sem não conformidades',
+           foto: fotos ? 'SIM' : 'NÃO', qtd: fotos, obs };
+}
+function render(){
+  const trav = !!S.fim, pend = trav ? [] : pendencias(), total = EQ.length, prontos = EQ.filter(e => { const s = situacao(e); return s.ok || s.na; }).length;
+  const foco = document.activeElement, fsel = foco && foco.matches && foco.matches('input[type=text],textarea') ? ['data-campo','data-just','data-obs','id'].map(a => foco.getAttribute(a) && '[' + a + '="' + foco.getAttribute(a) + '"]').find(Boolean) : null, pos = fsel ? foco.selectionStart : 0;
+  let h = '<section class="panel"><div class="grid2">'
+    + '<div><span class="lbl">Nome completo</span><div class="fixo">' + cadeado + esc(SS.nome) + ' · mat. ' + esc(SS.mat) + '</div></div>'
+    + '<div><span class="lbl">Data · semana do relatório</span><div class="fixo">' + cadeado + esc(S.dia) + ' · ' + esc(S.sem) + '</div></div>'
+    + '<div class="full"><span class="lbl">Local</span>'
+    + (LOCAIS.length ? '<select id="local"' + (trav ? ' disabled' : '') + '><option value="">Selecione o parque…</option>' + LOCAIS.map(l => '<option' + (l === S.local ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>'
+                     : '<input type="text" id="local" value="' + esc(S.local) + '" placeholder="Parque / projeto"' + (trav ? ' disabled' : '') + '>')
+    + '</div></div>'
+    + '<div class="trava"><span class="n">5</span><span>Nome vem do login, data e semana são as de hoje. O local sai dos parques onde estão os seus equipamentos.</span></div>'
+    + '<div class="trava"><span class="n">1</span><span>Foto só de hoje · <b>2</b> carimbo na foto · <b>3</b> mesma foto em dois itens ou igual à do envio anterior é barrada · <b>4</b> foto tremida ou preta é barrada.</span></div>'
+    + '<div style="margin-top:10px"><div class="prog"><span>' + prontos + ' de ' + total + ' equipamentos prontos</span>' + (trav ? '<span class="chip">' + cadeado + ' Finalizado</span>' : '') + '</div><div class="barra"><i style="width:' + Math.round(100 * prontos / total) + '%"></i></div></div>'
+    + (CONSULTANDO ? '<div class="msg info">Consultando os equipamentos no seu nome…</div>' : MEUS === null ? '<div class="msg aviso">Não consegui consultar seus equipamentos agora. Dá para preencher, mas sem conferir o que está no seu nome.</div>' : '')
+    + '</section>';
+  if(trav){
+    const L = linhaRelatorio();
+    h += '<section class="panel"><div class="trava"><span class="n">8</span><span>Checklist finalizado: tudo travado.</span></div>'
+      + '<span class="lbl" style="margin-top:12px">Como esta linha entraria no RELATÓRIO CHECK LIST ' + esc(L.sem) + ' (aba EQUIPAMENTOS INDIVIDUAIS)</span>'
+      + '<table><tr><th>Sem</th><th>Data</th><th>Técnico</th><th>Parque</th></tr><tr><td>' + esc(L.sem) + '</td><td>' + esc(L.data) + '</td><td>' + esc(L.tec) + '</td><td>' + esc(L.parque) + '</td></tr>'
+      + '<tr><th colspan="2">Equipamento</th><th colspan="2">Checklist</th></tr><tr><td colspan="2">' + esc(L.eq) + '</td><td colspan="2">' + esc(L.chk) + '</td></tr>'
+      + '<tr><th>Foto Inserida</th><th>Qtd. fotos</th><th colspan="2">Observações</th></tr><tr><td>' + L.foto + '</td><td>' + L.qtd + '</td><td colspan="2">' + esc(L.obs) + '</td></tr></table>'
+      + '<span class="lbl" style="margin-top:12px">Aba Status Consolidado</span>'
+      + '<table><tr><th>Técnico</th><th>Status</th><th>Motivo da Reprovação</th></tr><tr><td>' + esc(L.tec) + '</td><td>aguardando avaliação</td><td>Almoxarifado avalia as fotos até terça 14:00</td></tr></table>'
+      + '<span class="lbl" style="margin-top:12px">Histórico</span><ul class="hist">' + S.hist.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>'
+      + '<button type="button" class="btn" id="recomecar" style="margin-top:12px;width:100%">Recomeçar teste</button></section>';
+  }
+  EQ.forEach(e => { h += cardEq(e); });
+  h += '<section class="panel" style="margin-top:12px"><span class="lbl">Observações gerais</span><textarea id="obsGeral"' + (trav ? ' disabled' : '') + '>' + esc(S.obs) + '</textarea></section>';
+  if(!trav) h += '<div class="fim">' + (pend.length ? '<div class="pend">Faltam ' + pend.length + '. Próximo: ' + esc(pend[0]) + '</div>' : '') + '<button type="button" class="btn pri" id="finalizar" style="width:100%"' + (pend.length ? ' disabled' : '') + '>Finalizar checklist (teste)</button></div>';
+  $('app').innerHTML = h;
+  if(fsel){ const el = document.querySelector(fsel); if(el){ el.focus(); try{ el.setSelectionRange(pos, pos); }catch(_){} } }
+}
+
+/* ---------- eventos ---------- */
+$('app').addEventListener('input', e => {
+  const t = e.target;
+  if(t.id === 'local'){ S.local = t.value; }
+  else if(t.id === 'obsGeral'){ S.obs = t.value; guardar(); return; }
+  else if(t.dataset.campo){ const [k, c] = t.dataset.campo.split('|'); E(k).c[c] = t.value; }
+  else if(t.dataset.just){ E(t.dataset.just).just = t.value; }
+  else if(t.dataset.obs){ E(t.dataset.obs).obs = t.value; }
+  else return;
+  guardar(); render();
+});
+$('app').addEventListener('change', async e => {
+  const t = e.target;
+  if(t.tagName === 'SELECT'){ if(t.id === 'local') S.local = t.value; else if(t.dataset.campo){ const [k, c] = t.dataset.campo.split('|'); E(k).c[c] = t.value; } guardar(); return render(); }
+  if(!t.dataset.f || !t.files || !t.files[0]) return;
+  const id = t.dataset.f; delete ERR[id];
+  try{
+    const r = await receberFoto(id, t.files[0], !!t.dataset.gal);
+    if(r.recusa) ERR[id] = { msg: r.recusa, trava: r.trava };
+    else { soltar(id); FOTO[id] = r; await salvarFoto(id, r); }
+  }catch(_){ ERR[id] = { msg: 'Não consegui ler esta imagem. Tente outra.', trava: 4 }; }
+  t.value = ''; render();
+});
+$('app').addEventListener('click', async e => {
+  const b = e.target.closest('button, img[data-zoom]'); if(!b) return;
+  if(b.dataset.zoom){ $('zoomImg').src = ver(b.dataset.zoom); return $('zoom').showModal(); }
+  if(b.dataset.r){ const [k, i] = b.dataset.r.split('|'), s = E(k); s.r[i] = s.r[i] === b.dataset.v ? '' : b.dataset.v; guardar(); return render(); }
+  if(b.dataset.tem){
+    const s = E(b.dataset.k); s.tem = s.tem === b.dataset.tem ? '' : b.dataset.tem;
+    if(s.tem === 'nao'){ const e2 = EQ.find(x => x.k === b.dataset.k); for(const f of e2.fotos){ const id = e2.k + '|' + f[0]; if(FOTO[id]){ soltar(id); delete FOTO[id]; await apagarFoto(id); } } }
+    guardar(); return render();
+  }
+  if(b.id === 'finalizar'){
+    if(pendencias().length) return;
+    const agora = new Date();
+    S.fim = dataBR(agora) + ' ' + hora(agora);
+    const L = linhaRelatorio();
+    S.hist.push(S.fim + ' · ' + SS.nome + ' finalizou (' + L.chk + ', ' + L.qtd + ' fotos)');
+    S.hist.push('Próximo passo no sistema real: Almoxarifado avalia as fotos até terça 14:00 e o resultado vai para o Status Consolidado; correção até quarta 14:00.');
+    try{ localStorage.setItem(KEY_ANT, JSON.stringify({ sem: S.sem, hashes: Object.values(FOTO).map(f => f.hash) })); }catch(_){}
+    guardar(); window.scrollTo(0, 0); return render();
+  }
+  if(b.id === 'recomecar'){
+    for(const id in FOTO){ soltar(id); delete FOTO[id]; await apagarFoto(id); }
+    S = novo(); if(LOCAIS.length === 1) S.local = LOCAIS[0]; ERR = {}; guardar(); return render();
+  }
+});
+$('zoom').addEventListener('click', () => $('zoom').close());
+
+/* ---------- início ---------- */
+(async function(){
+  await abrirDB();
+  try{ S = JSON.parse(localStorage.getItem(KEY) || 'null'); }catch(_){ S = null; }
+  if(!S || S.dia !== dataBR(HOJE)){ S = novo(); for(const e of EQ) for(const f of e.fotos) await apagarFoto(e.k + '|' + f[0]); guardar(); }
+  else await carregarFotos();
+  render();
+  const r = await consultar(); CONSULTANDO = false;
+  if(r && r.sessao === false){ location.replace('../index.html'); return; }
+  if(r && r.ok){
+    MEUS = (r.itens || []).map(x => ({ id: x.id, descricao: x.descricao, local: x.localizacao }));
+    LOCAIS = [...new Set(MEUS.map(x => String(x.local || '').trim()).filter(Boolean))].sort();
+    if(!S.local && LOCAIS.length === 1){ S.local = LOCAIS[0]; guardar(); }
+    if(S.local && LOCAIS.length && !LOCAIS.includes(S.local)) LOCAIS.push(S.local);
+  }
+  render();
+})();
+})();
+</script>
+</body>
+</html>

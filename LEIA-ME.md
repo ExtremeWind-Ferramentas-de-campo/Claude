@@ -2,6 +2,27 @@
 
 ## Histórico de versões
 
+### v1.6.0 — 21/12/2026 — TESTE: Equipamentos Individuais dentro do app, com travas
+
+- **Página nova, só para teste:** `Checklist Almoxarifado/equipamentos-individuais-teste.html`.
+  Fora do menu, abre só pelo link. **O card "Equipamentos Individuais" continua abrindo o
+  forms.app**; nada muda nele nem nos outros checklists.
+- **Mesmas perguntas do forms.app:** cinto, trava-quedas, talabarte Y, talabarte de
+  posicionamento, kit resgate, maca envelope, lanterna e cadeado LOTO, com fabricante,
+  nº de série, perguntas de inspeção e fotos.
+- **Travas:**
+  - nome (login), data e semana do relatório (Wnn, janela quarta–terça) travados; o local
+    sai dos parques onde estão os equipamentos do técnico;
+  - equipamento que **não está no nome do técnico** em Meus Equipamentos (consulta
+    `meusEquipamentos`, só leitura): "Não tenho" ou "Tenho" com justificativa;
+  - resposta não conforme exige observação no item;
+  - foto só de hoje; tremida ou preta barrada; **mesma foto em dois itens barrada**; foto
+    igual à do envio anterior barrada; carimbo com data, hora, semana, matrícula e item;
+  - depois de "Finalizar", tudo trava. Mostra como a linha entraria na aba EQUIPAMENTOS
+    INDIVIDUAIS e no Status Consolidado do RELATÓRIO CHECK LIST da semana.
+- **Não grava nada no servidor** (respostas no `localStorage`, fotos no IndexedDB).
+- **Para retirar:** apagar o arquivo.
+
 ### v1.5.0 — 21/12/2026 — TESTE: checklist dos equipamentos individuais com travas
 
 - **Página nova, só para teste:** `meus-dados/checklist-equipamentos-teste.html`. Fica
