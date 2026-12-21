@@ -423,8 +423,7 @@ function render(){
       + '<table><tr><th>Sem</th><th>Data</th><th>Técnico</th><th>Parque</th></tr><tr><td>' + esc(L.sem) + '</td><td>' + esc(L.data) + '</td><td>' + esc(L.tec) + '</td><td>' + esc(L.parque) + '</td></tr>'
       + '<tr><th colspan="2">Equipamento</th><th colspan="2">Checklist</th></tr><tr><td colspan="2">' + esc(L.eq) + '</td><td colspan="2">' + esc(L.chk) + '</td></tr>'
       + '<tr><th>Foto Inserida</th><th>Qtd. fotos</th><th colspan="2">Observações</th></tr><tr><td>' + L.foto + '</td><td>' + L.qtd + '</td><td colspan="2">' + esc(L.obs) + '</td></tr></table>'
-      + '<span class="lbl" style="margin-top:12px">Aba Status Consolidado</span>'
-      + '<table><tr><th>Técnico</th><th>Status</th><th>Motivo da Reprovação</th></tr><tr><td>' + esc(L.tec) + '</td><td>aguardando avaliação</td><td>Almoxarifado avalia as fotos até terça 14:00</td></tr></table>'
+      + '<div class="msg info">O Almoxarifado confere as fotos no Portal até terça 14:00. O resultado (aprovado ou reprovado, com o motivo) entra na aba Status Consolidado.</div>'
       + '<span class="lbl" style="margin-top:12px">Histórico</span><ul class="hist">' + S.hist.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></section>';
   }
   EQ.forEach(e => { h += cardEq(e); });

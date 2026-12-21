@@ -13,9 +13,12 @@
  *       aba "Status Consolidado"       (Técnico | Status | Motivo da Reprovação)
  *
  * O .xlsx é refeito inteiro a cada envio a partir do indice.json: não editar
- * à mão (é sobrescrito). Status sai "aguardando avaliação" até o Almoxarifado
- * avaliar. Nunca apaga nada: reenvio do mesmo técnico na mesma semana cria
- * outra pasta e substitui só a linha dele no índice.
+ * à mão (é sobrescrito). O envio entra sem status (v1.8.0): o Almoxarifado
+ * avalia na aba Checklists da Solicitação de Materiais (Portal, script
+ * ValidacaoChecklistEI.gs), que grava <Wnn>/decisoes.json e refaz o .xlsx.
+ * Aqui o .xlsx lê o decisoes.json para não apagar o que já foi avaliado.
+ * Nunca apaga nada: reenvio do mesmo técnico na mesma semana cria outra pasta
+ * e substitui só a linha dele no índice (e volta a ficar sem status).
  *
  * Instalação: este arquivo + 1 linha no doPost do Code.gs:
  *   if (dados.acao === 'checklistEI') return resposta(checklistEI(dados));
@@ -70,7 +73,7 @@ function checklistEI(dados) {
       fotoInserida: 'SIM', qtdFotos: arquivos.length,
       observacoes: String(d.observacoes || '-'),
       foraDoNome: d.foraDoNome || [],
-      status: 'aguardando avaliação', motivo: '-',
+      status: '', motivo: '',
       pasta: pastaEnvio,
       respostas: d.respostas || {}
     };
@@ -91,7 +94,8 @@ function checklistEI(dados) {
 
     /* planilha da semana */
     var nomeXlsx = 'RELATÓRIO CHECK LIST ' + sem + ' - EQUIPAMENTOS INDIVIDUAIS (APP).xlsx';
-    var xlsx = eiXlsx(indice, Utilities.formatDate(agora, tz, 'dd/MM/yyyy HH:mm'));
+    var decisoes = eiBaixarJson(token, props, base + '/' + EI_SUBPASTA + '/' + sem + '/decisoes.json') || {};
+    var xlsx = eiXlsx(eiAplicarDecisoes(indice, decisoes), Utilities.formatDate(agora, tz, 'dd/MM/yyyy HH:mm'));
     eiSubir(token, props, base + '/' + nomeXlsx, xlsx.getBytes(), 'overwrite');
 
     return { ok: true, sem: sem, data: reg.data, pasta: pastaEnvio, planilha: nomeXlsx, fotos: arquivos.length };
@@ -139,6 +143,21 @@ function eiLimpo(t) {
     .replace(/^-+|-+$/g, '').toUpperCase().slice(0, 60) || 'X';
 }
 
+/* Status e motivo da avaliação do Portal que vale para o envio atual de cada
+   técnico (mesmo recebidoEm). Sem avaliação = em branco. Igual ao
+   vceAplicarDecisoes_ do ValidacaoChecklistEI.gs do Portal. */
+function eiAplicarDecisoes(indice, decisoes) {
+  return indice.map(function (x) {
+    var d = decisoes[String(x.mat)];
+    var vale = d && d.recebidoEm === x.recebidoEm;
+    var c = JSON.parse(JSON.stringify(x));
+    c.status = vale ? d.status : '';
+    c.motivo = vale ? (d.status === 'REPROVADO' ? d.motivo : '-') : '';
+    c.avaliado = !!vale;
+    return c;
+  });
+}
+
 /* ---------- .xlsx com 2 abas (texto inline, sem dependências) ---------- */
 function eiXlsx(indice, geradoEm) {
   var esc = function (t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
@@ -155,12 +174,13 @@ function eiXlsx(indice, geradoEm) {
       + '<cols>' + larg.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols>'
       + '<sheetData>' + rows.join('') + '</sheetData></worksheet>';
   };
-  var nota = 'Gerado automaticamente pelo app em ' + geradoEm + '. Não edite: é refeito a cada envio.';
+  var nota = 'Gerado automaticamente em ' + geradoEm + '. Não edite: é refeito a cada envio e a cada avaliação.';
   var ei = aba(['Sem', 'Data', 'Técnico', 'Parque', 'Equipamento', 'Checklist', 'Foto Inserida', 'Quantidade de Fotos', 'Observações', 'Status'],
     indice.map(function (x) { return [x.sem, x.data, x.tecnico, x.parque, x.equipamentoNC, x.checklist, x.fotoInserida, String(x.qtdFotos), x.observacoes, x.status]; }),
     [7, 17, 34, 28, 34, 34, 12, 12, 60, 20], nota);
   var st = aba(['Técnico', 'Status', 'Motivo da Reprovação'],
-    indice.slice().sort(function (a, b) { return a.tecnico.localeCompare(b.tecnico, 'pt-BR'); })
+    indice.filter(function (x) { return x.avaliado; })
+      .sort(function (a, b) { return String(a.tecnico).localeCompare(String(b.tecnico), 'pt-BR'); })
       .map(function (x) { return [x.tecnico, x.status, x.motivo]; }),
     [40, 22, 70], nota);
   var partes = {
@@ -200,7 +220,7 @@ function testarChecklistEI() {
   var token = getDropboxToken(props);
   var base = eiPastaBase(token, props);
   var x = eiXlsx([{ sem: 'W00', data: '01/01/2026 08:00', tecnico: 'TESTE', parque: 'X', equipamentoNC: '-', checklist: 'Sem não conformidades',
-                    fotoInserida: 'SIM', qtdFotos: 1, observacoes: '-', status: 'aguardando avaliação', motivo: '-' }], 'agora');
+                    fotoInserida: 'SIM', qtdFotos: 1, observacoes: '-', status: 'APROVADO', motivo: '-', avaliado: true }], 'agora');
   Logger.log('Pasta: ' + base + ' | xlsx de teste: ' + x.getBytes().length + ' bytes');
   return base;
 }

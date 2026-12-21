@@ -2,6 +2,17 @@
 
 ## Histórico de versões
 
+### v1.8.0 — 21/12/2026 — Equipamentos Individuais: envio entra sem "aguardando avaliação"
+
+- O envio grava Status e Motivo **em branco**. A avaliação é feita pelo Almoxarifado na aba
+  **Checklists** da Solicitação de Materiais (Portal v1.30.0), que grava
+  `EQUIPAMENTOS INDIVIDUAIS (APP)/Wnn/decisoes.json` e refaz a planilha.
+- `ChecklistEI.gs`: ao refazer a planilha num envio novo, lê o `decisoes.json` para não apagar
+  o que já foi avaliado. A aba **Status Consolidado** lista só quem já foi avaliado.
+- Tela do técnico: depois do envio, no lugar da tabela "aguardando avaliação", um aviso de que o
+  Almoxarifado confere até terça 14:00 e o resultado entra no Status Consolidado.
+- **Ordem:** Apps Script do RDO (nova versão) junto com o Apps Script do Portal; depois o GitHub.
+
 ### v1.7.0 — 21/12/2026 — Equipamentos Individuais no app, gravando na PENDÊNCIA DE CHECKLIST
 
 - **Card "Equipamentos Individuais"** (Almoxarifado — Segurança) passa a abrir
