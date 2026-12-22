@@ -2,6 +2,26 @@
 
 ## Histórico de versões
 
+### v1.10.0 — 22/12/2026 — Solicitação de Veículo (card TRAVADO, tudo engatilhado)
+
+- **Card novo "Solicitação de Veículo"** no menu *Ferramentas de Campo*, **cinza e sem link ("Em breve")**.
+  Quem destrava é o servidor: propriedade `VEICULO_LIBERADO = SIM` no Apps Script (`liberarSolicitacaoVeiculo()`).
+  Sem resposta do servidor o card continua travado. Nada a mudar no GitHub para liberar.
+- **Tela `solicitacao-veiculo/index.html`:** regras de liberação → espera de **60 s** → balão "declaro que li e estou
+  ciente" → formulário (equipe/supervisor/solicitante do login; veículo só do **parque do projeto**; data, saída,
+  retorno, destino, motivo; "dentro da cidade e até 20 km?") → protocolo e "Minhas solicitações".
+- **Backend `EW-Apps-Script-RDO/SolicitacaoVeiculo.gs`** (+ 2 linhas no `Code.gs` e 1 bloco no `Abastecimento.gs`,
+  que agora guarda também uma lista compacta placa/frota/parque **sem cartão e sem senha**): ações `veiculoStatus`,
+  `veiculoOpcoes`, `veiculoSolicitar`, `veiculoMinhas` e, só para o bot (com segredo), `veiculoFila`/`veiculoAtualizar`.
+  Histórico na aba `SOLICITACOES_VEICULO`; vínculos manuais placa↔parque na aba `VEICULO_VINCULOS`.
+- **A espera de 60 s e o aceite das regras são conferidos no servidor** (desafio assinado), não só na tela.
+  Pedido depois das 18h não é liberado automaticamente (vai ao grupo para a frota avaliar).
+- **O bot do WhatsApp** (Chico Ventania, repositório do bot) lê a fila, manda a mensagem padrão no grupo e desbloqueia na
+  Getrak. Veja `SOLICITACAO_VEICULO_LEIAME.md` na pasta `bot_zap`.
+- **Ordem:** Apps Script (colar os 3 arquivos, `instalarSolicitacaoVeiculo()`, nova versão da implantação) → GitHub → bot.
+  Com o card travado, qualquer ordem é segura.
+- `CACHE` do `sw.js` subiu para v85.
+
 ### v1.9.0 — 21/12/2026 — Equipamentos Individuais: resultado da avaliação e correção da foto recusada
 
 - **Página do checklist:** painel no topo com o resultado do último envio — aguardando o

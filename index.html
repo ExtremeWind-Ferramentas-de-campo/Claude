@@ -113,6 +113,11 @@
   .app-card .go{margin-top:6px;font-size:.85rem;font-weight:700;color:var(--c);display:flex;align-items:center;gap:6px}
   .app-card .go i{transition:transform .18s ease}
   .app-card:hover .go i{transform:translateX(4px)}
+  /* card travado (Solicitação de Veículo enquanto o servidor não libera): sem link, sem hover */
+  .app-card.app-bloq{cursor:not-allowed;filter:grayscale(.85);opacity:.6}
+  .app-card.app-bloq:hover,.app-card.app-bloq:focus-visible{transform:none;box-shadow:0 6px 18px rgba(9,34,64,.10)}
+  .app-card.app-bloq .go{color:var(--muted)}
+  .app-card.app-bloq:hover .go i{transform:none}
 
   footer{text-align:center;color:var(--muted);font-size:.8rem;padding:22px 16px 10px;
     text-shadow:0 1px 8px rgba(255,255,255,.3)}
@@ -354,6 +359,16 @@
         </span>
         <span class="go">Abrir <i class="fas fa-arrow-right"></i></span>
       </a>
+      <!-- Solicitação de Veículo (22/12/2026): nasce TRAVADO, sem href. Quem destrava é o servidor:
+           propriedade VEICULO_LIBERADO = SIM no Apps Script (liberarSolicitacaoVeiculo()). Nada a mexer aqui. -->
+      <a class="app-card app-bloq" id="cardVeiculo" role="link" aria-disabled="true" style="--c:#b45309">
+        <span class="ico"><i class="fas fa-car-side"></i></span>
+        <span class="txt">
+          <span class="app-title">Solicitação de Veículo</span>
+          <span class="app-desc" id="cardVeiculoDesc">Pedir o desbloqueio do carro da equipe — em breve</span>
+        </span>
+        <span class="go" id="cardVeiculoGo"><i class="fas fa-lock"></i> Em breve</span>
+      </a>
     </div>
   </section>
 </main>
@@ -454,6 +469,7 @@ function abrirMenu(s){
   document.body.classList.remove('deslogado');
   document.getElementById('sessaoNome').textContent = s.nome + ' · mat. ' + s.mat;
   pintarTela();
+  if(typeof atualizarCardVeiculo === 'function') atualizarCardVeiculo();
 }
 
 document.getElementById('btnSair').addEventListener('click', ()=>{
@@ -593,6 +609,55 @@ btnVerif.addEventListener('click', verificarClique);
 inpVerNasc.addEventListener('keydown', ev=>{ if(ev.key==='Enter'){ ev.preventDefault(); verificarClique(); }});
 inpMat.addEventListener('keydown', ev=>{ if(ev.key==='Enter'){ ev.preventDefault(); inpCpf.focus(); }});
 inpCpf.addEventListener('keydown', ev=>{ if(ev.key==='Enter'){ ev.preventDefault(); entrarClique(); }});
+
+/* ---------- Solicitação de Veículo: o servidor diz se o card destrava ----------
+   Falha fechada: sem resposta, sem internet ou sem liberação o card fica travado.
+   A resposta vale 5 min neste aparelho (sessionStorage). A trava de verdade está no
+   servidor — mesmo abrindo o link na mão, as ações veiculo* recusam. */
+function veiculoJsonp(){
+  return new Promise(resolve=>{
+    const cb = '__vcStCb' + Date.now();
+    let pronto = false;
+    window[cb] = j => { pronto = true; resolve(j); try{ delete window[cb]; }catch(_){ window[cb]=null; } };
+    const sc = document.createElement('script');
+    sc.src = ENDPOINT + '?acao=veiculoStatus&callback=' + cb;
+    sc.onerror = ()=>{ if(!pronto) resolve(null); };
+    document.head.appendChild(sc);
+    setTimeout(()=>{ if(!pronto) resolve(null); }, 15000);
+  });
+}
+function pintarCardVeiculo(liberado){
+  const el = document.getElementById('cardVeiculo');
+  if(!el) return;
+  if(liberado){
+    el.classList.remove('app-bloq');
+    el.setAttribute('href', 'solicitacao-veiculo/index.html');
+    el.removeAttribute('aria-disabled');
+    document.getElementById('cardVeiculoDesc').textContent = 'Pedir o desbloqueio do carro da equipe';
+    document.getElementById('cardVeiculoGo').innerHTML = 'Abrir <i class="fas fa-arrow-right"></i>';
+  }else{
+    el.classList.add('app-bloq');
+    el.removeAttribute('href');
+    el.setAttribute('aria-disabled', 'true');
+    document.getElementById('cardVeiculoDesc').textContent = 'Pedir o desbloqueio do carro da equipe — em breve';
+    document.getElementById('cardVeiculoGo').innerHTML = '<i class="fas fa-lock"></i> Em breve';
+  }
+}
+async function atualizarCardVeiculo(){
+  try{
+    const g = JSON.parse(sessionStorage.getItem('ew_veic_lib') || 'null');
+    if(g && (Date.now() - g.t) < 5*60*1000){ pintarCardVeiculo(!!g.v); return; }
+  }catch(_){}
+  let j = null;
+  try{
+    const r = await fetch(ENDPOINT, {method:'POST', body: JSON.stringify({acao:'veiculoStatus'})});
+    j = await r.json();
+  }catch(_){ j = null; }
+  if(!j) j = await veiculoJsonp();
+  const lib = !!(j && j.ok && j.liberado);
+  if(j && j.ok){ try{ sessionStorage.setItem('ew_veic_lib', JSON.stringify({v:lib, t:Date.now()})); }catch(_){} }
+  pintarCardVeiculo(lib);
+}
 
 /* ------- entrada ------- */
 const sessao = lerSessao();
