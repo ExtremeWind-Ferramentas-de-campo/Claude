@@ -119,6 +119,9 @@ function doPost(e) {
     if (dados.acao === 'frotaPorPlaca') return resposta(frotaPorPlaca(dados));
     if (dados.acao === 'abastecimento') return resposta(registrarAbastecimento(dados));
 
+    /* --- Solicitação de veículo (SolicitacaoVeiculo.gs, 22/12/2026): valida o token / segredo lá dentro --- */
+    if (dados.acao && String(dados.acao).indexOf('veiculo') === 0) return resposta(rotaVeiculo_(dados));
+
     /* --- envio de RDO (RDO.gs). Sem 'acao' = RDO, para não quebrar o app
            que ainda estiver em cache num celular. --- */
     if (!dados.acao || dados.acao === 'rdo') return resposta(enviarRdo(dados));
@@ -131,6 +134,14 @@ function doPost(e) {
 
 function doGet(e) {
   var p = (e && e.parameter) || {};
+
+  /* 22/12/2026: Solicitação de veículo (SolicitacaoVeiculo.gs). Ações do bot só por POST. */
+  if (p.acao && String(p.acao).indexOf('veiculo') === 0) {
+    var rvc;
+    try { rvc = rotaVeiculoGet_(p); }
+    catch (e14) { rvc = { ok: false, erro: String(e14) }; }
+    return saida(rvc, p.callback);
+  }
 
   /* plano B quando o navegador não deixa ler a resposta do POST */
   if (p.acao === 'login') {

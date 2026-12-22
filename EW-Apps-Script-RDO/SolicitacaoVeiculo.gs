@@ -1,0 +1,531 @@
+/**
+ * SOLICITAÇÃO DE VEÍCULO — desbloqueio do carro pelo app (22/12/2026)
+ *
+ * Arquivo separado do MESMO projeto do Apps Script do RDO (usa funções do
+ * Code.gs e do Abastecimento.gs: validarToken, assinar, normMat, chaveNome,
+ * projetoDaMatricula, lerMiniMasterCompleto, abSincronizar...).
+ *
+ * COMO FUNCIONA
+ *   1. O técnico abre "Solicitação de Veículo" no app (solicitacao-veiculo/).
+ *   2. A tela mostra as regras de liberação, espera 60 s e só então pede o
+ *      "declaro que li e estou ciente". O servidor confere o tempo (desafio
+ *      assinado em veiculoOpcoes) — não adianta burlar a tela.
+ *   3. O técnico preenche destino, motivo, data e horários. Equipe, supervisor
+ *      e solicitante saem do login; a placa só pode ser de um veículo do
+ *      PARQUE DO PROJETO dele (aba SUPERVISORES x planilha da frota).
+ *   4. veiculoSolicitar grava uma linha na aba SOLICITACOES_VEICULO (status
+ *      PENDENTE). O BOT do WhatsApp (Chico Ventania) lê a fila (veiculoFila),
+ *      manda a mensagem padrão no grupo, desbloqueia na Getrak e devolve o
+ *      resultado (veiculoAtualizar). Quem aparece como "solicitante" no grupo
+ *      é sempre o nome do login, nunca o que a tela mandar.
+ *
+ * MODO
+ *   AUTO   pedido feito até as 18 h: o bot libera sozinho.
+ *   FROTA  pedido feito depois das 18 h: o bot só avisa o grupo; a liberação
+ *          depende do setor de frota (regra da empresa).
+ *
+ * TRAVA GERAL (nada funciona sem isto)
+ *   Propriedade do script VEICULO_LIBERADO = SIM  (rodar liberarSolicitacaoVeiculo())
+ *   Qualquer outro valor = bloqueado: o card do app fica cinza e o servidor
+ *   recusa qualquer ação. bloquearSolicitacaoVeiculo() volta a travar.
+ *
+ * PROPRIEDADES DO SCRIPT
+ *   VEICULO_LIBERADO     SIM libera / (vazio ou NAO) bloqueia
+ *   VEICULO_BOT_SEGREDO  senha entre o Apps Script e o bot (criada por
+ *                        instalarSolicitacaoVeiculo; copie para o .env do bot)
+ *   Opcionais: ABAST_FROTA_ARQUIVO / ABAST_FROTA_ABA (os mesmos do Abastecimento)
+ *
+ * ABAS (planilha SHEET_ID, a mesma do RDO)
+ *   SOLICITACOES_VEICULO   uma linha por pedido (é também o histórico)
+ *   VEICULO_VINCULOS       opcional: PARQUE | PLACA | FROTA | ATIVO (SIM/NAO).
+ *                          Use para ligar uma placa a um projeto quando o nome
+ *                          do parque na planilha da frota não bate com o do
+ *                          projeto. Não precisa mexer em código.
+ *
+ * INSTALAÇÃO
+ *   1. Cole este arquivo (Arquivo > + > Script, nome "SolicitacaoVeiculo").
+ *   2. Cole o Code.gs e o Abastecimento.gs atualizados (2 linhas no Code.gs,
+ *      1 bloco no Abastecimento.gs).
+ *   3. Rode instalarSolicitacaoVeiculo()  -> cria as abas e o segredo do bot.
+ *   4. Rode testarSolicitacaoVeiculo()    -> lista cada projeto e as placas.
+ *   5. Implantar > Gerenciar implantações > editar > NOVA VERSÃO.
+ *   6. Quando for liberar: liberarSolicitacaoVeiculo().
+ */
+
+var VC_ABA = 'SOLICITACOES_VEICULO';
+var VC_ABA_VINC = 'VEICULO_VINCULOS';
+var VC_TZ = 'America/Recife';
+var VC_REGRAS_VERSAO = '2026-12-22';
+var VC_ESPERA_REGRAS_S = 60;          /* o balão do "declaro" só vale depois disto */
+var VC_DESAFIO_MAX_S = 2 * 3600;      /* passou disto, o técnico lê as regras de novo */
+var VC_HORA_LIMITE = 18;              /* depois das 18 h a liberação é da frota */
+var VC_DIAS_ADIANTE = 3;              /* data máxima do pedido: hoje + 3 dias */
+var VC_MAX_POR_DIA = 5;               /* pedidos por matrícula no dia */
+var VC_CAB = ['id', 'chave', 'criado_em', 'matricula', 'solicitante', 'cliente', 'equipe', 'supervisor',
+              'placa', 'frota', 'data', 'saida', 'retorno', 'destino', 'motivo',
+              'aceite_em', 'regras_versao', 'modo', 'status', 'detalhe', 'atualizado_em', 'liberado_em'];
+var VC_STATUS_BOT = ['PROCESSANDO', 'LIBERADO', 'AGENDADO', 'AGUARDA_FROTA', 'FALHA', 'CANCELADO', 'RECUSADO', 'ENCERRADO'];
+var VC_STATUS_ATIVOS = ['PENDENTE', 'PROCESSANDO', 'LIBERADO', 'AGENDADO', 'AGUARDA_FROTA'];
+
+/* Texto único das regras: a tela mostra isto e o servidor grava a versão aceita. */
+var VC_REGRAS = [
+  'Fora da cidade e acima de 20 km: a solicitação é feita ao seu supervisor, que encaminha ao setor responsável. Esta ferramenta não vale nesses casos.',
+  'Proibido o uso de bebidas alcoólicas e drogas.',
+  'Proibido o uso do veículo por terceiros.',
+  'Proibido dar carona.',
+  'Respeite os limites de velocidade.',
+  'Respeite os horários estipulados.',
+  'Esta solicitação vale para o uso de até 20 km. Depois disso o veículo é bloqueado e uma nova solicitação é necessária para mais 20 km.',
+  'Esta ferramenta só é aceita até as 18 horas. Depois das 18 horas a liberação depende de avaliação do setor de frota.',
+  'Avarias e multas ocorridas no período da solicitação são de responsabilidade do solicitante.'
+];
+var VC_DECLARACAO = 'Declaro que li e estou ciente de todas as restrições acima e que o descumprimento de qualquer uma delas é de minha responsabilidade.';
+
+/* ===================== roteamento ===================== */
+
+function rotaVeiculo_(d) {
+  switch (String(d.acao)) {
+    case 'veiculoStatus':     return veiculoStatus();
+    case 'veiculoOpcoes':     return veiculoOpcoes(d);
+    case 'veiculoSolicitar':  return veiculoSolicitar(d);
+    case 'veiculoMinhas':     return veiculoMinhas(d);
+    /* só o bot (segredo): */
+    case 'veiculoFila':       return veiculoFila(d);
+    case 'veiculoAtualizar':  return veiculoAtualizar(d);
+    case 'veiculoLinha':      return veiculoLinha(d);
+  }
+  return { ok: false, erro: 'Ação desconhecida: ' + d.acao };
+}
+
+/** GET (plano B por JSONP): só o que o navegador precisa. Ações do bot não entram. */
+function rotaVeiculoGet_(p) {
+  var a = String(p.acao);
+  if (a === 'veiculoStatus') return veiculoStatus();
+  if (a === 'veiculoOpcoes') return veiculoOpcoes({ token: p.token });
+  if (a === 'veiculoMinhas') return veiculoMinhas({ token: p.token });
+  if (a === 'veiculoSolicitar') {
+    return veiculoSolicitar({
+      token: p.token, chave: p.chave, desafio: p.desafio, placa: p.placa, data: p.data, saida: p.saida,
+      retorno: p.retorno, destino: p.destino, motivo: p.motivo, aceite: p.aceite, dentroLimite: p.dentroLimite
+    });
+  }
+  return { ok: false, erro: 'Ação não disponível por GET.' };
+}
+
+/* ===================== trava geral ===================== */
+
+function vcLiberado_() {
+  var v = String(PropertiesService.getScriptProperties().getProperty('VEICULO_LIBERADO') || '').trim().toUpperCase();
+  return v === 'SIM' || v === 'TRUE' || v === '1';
+}
+
+/** Público (sem token): o card do menu pergunta isto para saber se destrava. */
+function veiculoStatus() {
+  return { ok: true, liberado: vcLiberado_() };
+}
+
+function liberarSolicitacaoVeiculo() {
+  PropertiesService.getScriptProperties().setProperty('VEICULO_LIBERADO', 'SIM');
+  Logger.log('Solicitação de veículo LIBERADA. O card destrava em até 5 minutos (cache do app).');
+}
+
+function bloquearSolicitacaoVeiculo() {
+  PropertiesService.getScriptProperties().setProperty('VEICULO_LIBERADO', 'NAO');
+  Logger.log('Solicitação de veículo BLOQUEADA. O servidor já recusa tudo; o card fica cinza em até 5 minutos.');
+}
+
+/* ===================== utilidades ===================== */
+
+function vcAgora_() { return new Date(); }
+function vcFmt_(d, f) { return Utilities.formatDate(d, VC_TZ, f); }
+function vcHoje_() { return vcFmt_(vcAgora_(), 'yyyy-MM-dd'); }
+function vcBool_(v) { return v === true || v === 'true' || v === '1' || v === 1 || v === 'sim' || v === 'SIM'; }
+function vcTxt_(v, max) { return String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max || 200); }
+/* Texto livre (destino/motivo): sem quebra de linha e sem = + - @ no começo (a planilha leria como fórmula). */
+function vcLivre_(v, max) { return vcTxt_(v, max).replace(/^[=+\-@\s]+/, ''); }
+
+function vcSessao_(dados) {
+  var sess = validarToken(dados && dados.token);
+  if (!sess.ok) {
+    return { ok: false, sessao: false,
+             erro: sess.expirado ? 'Sessão expirada. Faça login novamente.' : 'Sessão inválida. Faça login novamente.' };
+  }
+  return { ok: true, mat: normMat(sess.mat) };
+}
+
+function vcNomeDaMat_(mat) {
+  var nome = '';
+  try {
+    lerMiniMasterCompleto().forEach(function (t) { if (!nome && normMat(t.mat) === mat) nome = t.nome; });
+  } catch (e) { /* sem mini master */ }
+  return nome;
+}
+
+/** "SÃO VITOR 2/BA" e "São Vitor 2" viram a mesma chave (SOVITOR2). */
+function vcChaveParque_(s) {
+  /* A planilha da frota às vezes perde o acento e deixa o caractere \uFFFD ("S\uFFFDO VITOR"). Para casar mesmo assim,
+     as letras acentuadas e o \uFFFD saem da chave dos dois lados: SÃO VITOR 2 e S?O VITOR 2 viram SOVITOR2. */
+  var t = String(s == null ? '' : s).replace(/[\uFFFD\u00C0-\u017F]/g, '');
+  t = chaveNome(t);
+  t = t.replace(/\([^)]*\)/g, ' ').replace(/\/[a-z]{2,4}\b/g, ' ');
+  t = t.toUpperCase().replace(/\b(EQ|EQP|EQUIPE)\b\.?/g, ' ');
+  return t.replace(/[^A-Z0-9]+/g, '');
+}
+
+function vcPlaca_(v) { return String(v == null ? '' : v).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+
+/** "EXTREME WIND 12" (cartão) -> "EW 12". Sem número no cartão, usa a coluna Frota. */
+function vcRotuloFrota_(frota, cartao) {
+  var m = /EXTREME\s*WIND\s*(\d+)/i.exec(String(cartao || ''));
+  if (m) return 'EW ' + m[1];
+  var f = vcTxt_(frota, 30);
+  return f;
+}
+
+/* ===================== frota por parque ===================== */
+
+/** Lista da planilha da frota (sem cartão e sem senha). Vem do cache do Abastecimento. */
+function vcListaFrota_() {
+  var cache = CacheService.getScriptCache();
+  function ler() {
+    var gen = cache.get(AB_PFX + 'GEN');
+    if (!gen) return null;
+    var j = cache.get(AB_PFX + gen + '_LISTA');
+    return j ? JSON.parse(j) : null;
+  }
+  var lista = ler();
+  if (!lista) {
+    var r = abSincronizar(true);
+    if (r && r.ocupado) throw new Error('A planilha da frota está sendo atualizada. Tente de novo em 1 minuto.');
+    lista = ler();
+  }
+  if (!lista) throw new Error('Não consegui ler a planilha da frota agora.');
+  return lista;
+}
+
+function vcVinculos_() {
+  var out = [];
+  try {
+    var id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+    var sh = SpreadsheetApp.openById(id).getSheetByName(VC_ABA_VINC);
+    if (!sh || sh.getLastRow() < 2) return out;
+    var v = sh.getDataRange().getValues();
+    var cab = v[0].map(function (x) { return chaveNome(x); });
+    var col = function (t) { for (var c = 0; c < cab.length; c++) if (cab[c].indexOf(t) === 0) return c; return -1; };
+    var iPq = col('parque'), iPl = col('placa'), iFr = col('frota'), iAt = col('ativo');
+    if (iPq < 0 || iPl < 0) return out;
+    for (var r = 1; r < v.length; r++) {
+      var placa = vcPlaca_(v[r][iPl]), parque = vcTxt_(v[r][iPq], 80);
+      if (!placa || !parque) continue;
+      if (iAt >= 0 && String(v[r][iAt]).trim() !== '' && chaveNome(v[r][iAt]) !== 'sim') continue;
+      out.push({ placa: placa, parque: parque, frota: iFr >= 0 ? vcTxt_(v[r][iFr], 30) : '' });
+    }
+  } catch (e) { Logger.log('VEICULO_VINCULOS ignorada: ' + e.message); }
+  return out;
+}
+
+/** Veículos que o parque do projeto pode usar: [{placa, frota, condutor}]. */
+function vcVeiculosDoParque_(parque) {
+  var chave = vcChaveParque_(parque), vistos = {}, out = [];
+  var frota = vcListaFrota_();
+  frota.forEach(function (v) {
+    var placa = vcPlaca_(v.p);
+    /* só placa brasileira: a Getrak (e o bot) só atendem esse formato. Placa do México etc. fica de fora. */
+    if (!placa || vistos[placa] || !/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(placa) || vcChaveParque_(v.q) !== chave) return;
+    vistos[placa] = 1;
+    out.push({ placa: placa, frota: vcRotuloFrota_(v.f, v.e ? 'EXTREME WIND ' + v.e : ''), condutor: vcTxt_(v.c, 60) });
+  });
+  vcVinculos_().forEach(function (vi) {
+    if (vcChaveParque_(vi.parque) !== chave || vistos[vi.placa]) return;
+    vistos[vi.placa] = 1;
+    var base = null;
+    frota.forEach(function (v) { if (!base && vcPlaca_(v.p) === vi.placa) base = v; });
+    out.push({ placa: vi.placa, frota: vi.frota || (base ? vcRotuloFrota_(base.f, base.e ? 'EXTREME WIND ' + base.e : '') : ''),
+               condutor: base ? vcTxt_(base.c, 60) : '' });
+  });
+  return out;
+}
+
+/* ===================== planilha ===================== */
+
+function vcAba_(criar) {
+  var id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+  if (!id) throw new Error('Propriedade SHEET_ID não configurada.');
+  var ss = SpreadsheetApp.openById(id);
+  var sh = ss.getSheetByName(VC_ABA);
+  if (!sh && criar) {
+    sh = ss.insertSheet(VC_ABA);
+    sh.getRange(1, 1, 1, VC_CAB.length).setValues([VC_CAB]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  if (!sh) throw new Error('Aba ' + VC_ABA + ' não existe. Rode instalarSolicitacaoVeiculo().');
+  return sh;
+}
+
+function vcLinhas_(sh) {
+  if (sh.getLastRow() < 2) return [];
+  var v = sh.getRange(1, 1, sh.getLastRow(), VC_CAB.length).getValues();
+  var out = [];
+  for (var r = 1; r < v.length; r++) {
+    var o = { _linha: r + 1 };
+    for (var c = 0; c < VC_CAB.length; c++) o[VC_CAB[c]] = String(v[r][c] == null ? '' : v[r][c]);
+    if (o.id) out.push(o);
+  }
+  return out;
+}
+
+function vcPublica_(o) {
+  return { id: o.id, criado_em: o.criado_em, equipe: o.equipe, placa: o.placa, frota: o.frota, data: o.data,
+           saida: o.saida, retorno: o.retorno, destino: o.destino, motivo: o.motivo, modo: o.modo,
+           status: o.status, detalhe: o.detalhe, atualizado_em: o.atualizado_em };
+}
+
+/* ===================== ação: veiculoOpcoes ===================== */
+
+function veiculoOpcoes(dados) {
+  if (!vcLiberado_()) return { ok: false, bloqueado: true, erro: 'A Solicitação de Veículo ainda não foi liberada.' };
+  var s = vcSessao_(dados);
+  if (!s.ok) return s;
+
+  var proj = projetoDaMatricula(s.mat);
+  var agora = vcAgora_();
+  var base = {
+    ok: true, mat: s.mat, nome: vcNomeDaMat_(s.mat),
+    hoje: vcHoje_(), agora: vcFmt_(agora, 'HH:mm'), horaLimite: VC_HORA_LIMITE,
+    diasAdiante: VC_DIAS_ADIANTE, regrasVersao: VC_REGRAS_VERSAO, regras: VC_REGRAS, declaracao: VC_DECLARACAO,
+    espera: VC_ESPERA_REGRAS_S
+  };
+  if (!proj) {
+    base.projeto = null;
+    base.veiculos = [];
+    base.aviso = 'Você não está em nenhum projeto em andamento. Fale com o seu supervisor.';
+    return base;
+  }
+  var veiculos = [];
+  try { veiculos = vcVeiculosDoParque_(proj.parque); }
+  catch (e) { return { ok: false, erro: String(e && e.message || e) }; }
+
+  var ts = String(Math.floor(agora.getTime() / 1000));
+  base.desafio = ts + '.' + assinar('vc|' + s.mat + '|' + ts);
+  base.projeto = { cliente: proj.cliente, equipe: proj.parque, supervisor: proj.supervisor };
+  base.veiculos = veiculos;
+  if (!veiculos.length) base.aviso = 'Não há veículo cadastrado para o seu parque (' + proj.parque + '). Avise o setor de frota.';
+  base.minhas = vcMinhas_(s.mat);
+  return base;
+}
+
+function vcDesafioOk_(desafio, mat) {
+  var p = String(desafio || '').split('.');
+  if (p.length !== 2 || !/^\d{9,11}$/.test(p[0])) return { ok: false, erro: 'Leia as regras de novo para continuar.' };
+  if (assinar('vc|' + mat + '|' + p[0]) !== p[1]) return { ok: false, erro: 'Leia as regras de novo para continuar.' };
+  var idade = Math.floor(vcAgora_().getTime() / 1000) - Number(p[0]);
+  if (idade < VC_ESPERA_REGRAS_S - 3) {
+    return { ok: false, erro: 'Aguarde o fim da leitura das regras (' + VC_ESPERA_REGRAS_S + ' segundos) antes de enviar.' };
+  }
+  if (idade > VC_DESAFIO_MAX_S) return { ok: false, vencido: true, erro: 'Passou muito tempo. Leia as regras de novo para continuar.' };
+  return { ok: true };
+}
+
+/* ===================== ação: veiculoSolicitar ===================== */
+
+function veiculoSolicitar(d) {
+  if (!vcLiberado_()) return { ok: false, bloqueado: true, erro: 'A Solicitação de Veículo ainda não foi liberada.' };
+  var s = vcSessao_(d);
+  if (!s.ok) return s;
+  function falha(m, extra) { var o = { ok: false, erro: m }; if (extra) for (var k in extra) o[k] = extra[k]; return o; }
+
+  var ch = vcDesafioOk_(d.desafio, s.mat);
+  if (!ch.ok) return falha(ch.erro, { releia: true });
+  if (!vcBool_(d.aceite)) return falha('É preciso declarar que leu e está ciente das restrições.');
+  if (!vcBool_(d.dentroLimite)) {
+    return falha('Fora da cidade ou acima de 20 km a solicitação é feita ao seu supervisor, não por aqui.');
+  }
+
+  var chave = vcTxt_(d.chave, 60);
+  var data = vcTxt_(d.data, 10), saida = vcTxt_(d.saida, 5), retorno = vcTxt_(d.retorno, 5);
+  var destino = vcLivre_(d.destino, 120), motivo = vcLivre_(d.motivo, 160), placa = vcPlaca_(d.placa);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return falha('Informe a data.');
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(saida)) return falha('Informe o horário de saída.');
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(retorno)) return falha('Informe o horário de retorno.');
+  if (retorno <= saida) return falha('O horário de retorno precisa ser depois do de saída (no mesmo dia).');
+  if (destino.length < 3) return falha('Informe o destino.');
+  if (motivo.length < 3) return falha('Informe o motivo.');
+  if (!placa) return falha('Escolha o veículo.');
+
+  var hoje = vcHoje_(), agora = vcAgora_();
+  var limite = vcFmt_(new Date(agora.getTime() + VC_DIAS_ADIANTE * 86400000), 'yyyy-MM-dd');
+  if (data < hoje) return falha('A data não pode ser anterior a hoje.');
+  if (data > limite) return falha('A data pode ser, no máximo, daqui a ' + VC_DIAS_ADIANTE + ' dias.');
+  if (data === hoje && retorno <= vcFmt_(agora, 'HH:mm')) return falha('O horário de retorno já passou.');
+
+  var proj = projetoDaMatricula(s.mat);
+  if (!proj) return falha('Você não está em nenhum projeto em andamento. Fale com o seu supervisor.');
+  var veiculos;
+  try { veiculos = vcVeiculosDoParque_(proj.parque); } catch (e) { return falha(String(e && e.message || e)); }
+  var veic = null;
+  veiculos.forEach(function (v) { if (v.placa === placa) veic = v; });
+  if (!veic) return falha('Esse veículo não pertence ao parque do seu projeto (' + proj.parque + ').');
+
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(20000); } catch (e) { return falha('Servidor ocupado. Tente de novo em instantes.'); }
+  try {
+    var sh = vcAba_(true);
+    var linhas = vcLinhas_(sh);
+    /* repetição do mesmo envio (resposta perdida no celular): devolve o que já existe */
+    if (chave) {
+      var igual = linhas.filter(function (o) { return o.chave === chave && o.matricula === s.mat; })[0];
+      if (igual) return { ok: true, repetido: true, id: igual.id, modo: igual.modo, status: igual.status };
+    }
+    var doDia = linhas.filter(function (o) { return o.matricula === s.mat && o.criado_em.slice(0, 10) === hoje.split('-').reverse().join('/'); });
+    if (doDia.length >= VC_MAX_POR_DIA) return falha('Limite de ' + VC_MAX_POR_DIA + ' solicitações por dia atingido.');
+    var ativa = linhas.filter(function (o) {
+      return o.placa === placa && o.data === data && VC_STATUS_ATIVOS.indexOf(o.status) >= 0;
+    })[0];
+    if (ativa) return falha('Já existe uma solicitação ativa para esta placa nesta data (protocolo ' + ativa.id + ').');
+
+    var modo = (Number(vcFmt_(agora, 'H')) >= VC_HORA_LIMITE) ? 'FROTA' : 'AUTO';
+    var id = 'VC-' + vcFmt_(agora, 'yyMMdd-HHmmss') + '-' + Utilities.getUuid().slice(0, 3).toUpperCase();
+    var nome = vcNomeDaMat_(s.mat) || ('matrícula ' + s.mat);
+    var lin = {
+      id: id, chave: chave, criado_em: vcFmt_(agora, 'dd/MM/yyyy HH:mm:ss'), matricula: s.mat, solicitante: nome,
+      cliente: proj.cliente, equipe: proj.parque, supervisor: proj.supervisor, placa: placa, frota: veic.frota,
+      data: data, saida: saida, retorno: retorno, destino: destino, motivo: motivo,
+      aceite_em: vcFmt_(agora, 'dd/MM/yyyy HH:mm:ss'), regras_versao: VC_REGRAS_VERSAO, modo: modo,
+      status: 'PENDENTE', detalhe: '', atualizado_em: vcFmt_(agora, 'dd/MM/yyyy HH:mm:ss'), liberado_em: ''
+    };
+    var proxima = Math.max(sh.getLastRow() + 1, 2);
+    sh.getRange(proxima, 1, 1, VC_CAB.length).setNumberFormat('@')
+      .setValues([VC_CAB.map(function (c) { return lin[c]; })]);
+    return { ok: true, id: id, modo: modo, status: 'PENDENTE', equipe: proj.parque, placa: placa, frota: veic.frota };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ===================== ação: veiculoMinhas ===================== */
+
+function vcMinhas_(mat) {
+  var sh;
+  try { sh = vcAba_(false); } catch (e) { return []; }   /* aba ainda não criada: lista vazia */
+  return vcLinhas_(sh).filter(function (o) { return o.matricula === mat; })
+    .sort(function (a, b) { return b._linha - a._linha; }).slice(0, 8).map(vcPublica_);
+}
+
+function veiculoMinhas(dados) {
+  var s = vcSessao_(dados);
+  if (!s.ok) return s;
+  if (!vcLiberado_()) return { ok: false, bloqueado: true, erro: 'A Solicitação de Veículo ainda não foi liberada.' };
+  try { return { ok: true, minhas: vcMinhas_(s.mat) }; }
+  catch (e) { return { ok: true, minhas: [] }; }
+}
+
+/* ===================== ações do BOT (segredo) ===================== */
+
+function vcSegredoOk_(d) {
+  var esperado = String(PropertiesService.getScriptProperties().getProperty('VEICULO_BOT_SEGREDO') || '');
+  var enviado = String(d && d.segredo || '');
+  if (!esperado || esperado.length < 16 || enviado.length !== esperado.length) return false;
+  var dif = 0;
+  for (var i = 0; i < esperado.length; i++) dif |= esperado.charCodeAt(i) ^ enviado.charCodeAt(i);
+  return dif === 0;
+}
+
+/** Pedidos PENDENTES (e PROCESSANDO esquecidos há mais de 10 min). O bot trata um por um. */
+function veiculoFila(d) {
+  if (!vcSegredoOk_(d)) return { ok: false, erro: 'Não autorizado.' };
+  if (!vcLiberado_()) return { ok: true, liberado: false, fila: [] };
+  var sh = vcAba_(true);
+  var linhas = vcLinhas_(sh), agora = vcAgora_().getTime(), fila = [];
+  linhas.forEach(function (o) {
+    if (o.status === 'PENDENTE') { fila.push(o); return; }
+    if (o.status === 'PROCESSANDO') {
+      var m = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}):(\d{2})$/.exec(o.atualizado_em);
+      var quando = m ? new Date(Date.UTC(+m[3], +m[2] - 1, +m[1], +m[4] + 3, +m[5], +m[6])).getTime() : 0;
+      if (agora - quando > 10 * 60000) { o.reprocessar = true; fila.push(o); }
+    }
+  });
+  return { ok: true, liberado: true, fila: fila.slice(0, 10).map(function (o) {
+    var p = {}; VC_CAB.forEach(function (c) { p[c] = o[c]; });
+    p.reprocessar = !!o.reprocessar;
+    return p;
+  }) };
+}
+
+/** O bot informa o andamento: status, detalhe e (se liberou) o horário. */
+function veiculoAtualizar(d) {
+  if (!vcSegredoOk_(d)) return { ok: false, erro: 'Não autorizado.' };
+  var status = String(d.status || '').toUpperCase();
+  if (VC_STATUS_BOT.indexOf(status) < 0) return { ok: false, erro: 'Status inválido: ' + status };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = vcAba_(false);
+    var alvo = vcLinhas_(sh).filter(function (o) { return o.id === String(d.id || ''); })[0];
+    if (!alvo) return { ok: false, erro: 'Protocolo não encontrado.' };
+    var agora = vcFmt_(vcAgora_(), 'dd/MM/yyyy HH:mm:ss');
+    var iSt = VC_CAB.indexOf('status') + 1, iDe = VC_CAB.indexOf('detalhe') + 1,
+        iAt = VC_CAB.indexOf('atualizado_em') + 1, iLi = VC_CAB.indexOf('liberado_em') + 1;
+    sh.getRange(alvo._linha, iSt).setValue(status);
+    sh.getRange(alvo._linha, iDe).setNumberFormat('@').setValue(vcTxt_(d.detalhe, 400));
+    sh.getRange(alvo._linha, iAt).setNumberFormat('@').setValue(agora);
+    if (status === 'LIBERADO') sh.getRange(alvo._linha, iLi).setNumberFormat('@').setValue(agora);
+    return { ok: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Uma linha pelo protocolo (para o bot conferir o que já aconteceu). */
+function veiculoLinha(d) {
+  if (!vcSegredoOk_(d)) return { ok: false, erro: 'Não autorizado.' };
+  var o = vcLinhas_(vcAba_(false)).filter(function (x) { return x.id === String(d.id || ''); })[0];
+  return o ? { ok: true, linha: o } : { ok: false, erro: 'Protocolo não encontrado.' };
+}
+
+/* ===================== instalação e testes (rodar à mão) ===================== */
+
+function instalarSolicitacaoVeiculo() {
+  vcAba_(true);
+  var id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+  var ss = SpreadsheetApp.openById(id);
+  if (!ss.getSheetByName(VC_ABA_VINC)) {
+    var v = ss.insertSheet(VC_ABA_VINC);
+    v.getRange(1, 1, 1, 4).setValues([['PARQUE', 'PLACA', 'FROTA', 'ATIVO']]).setFontWeight('bold');
+    v.getRange(2, 1, 1, 4).setValues([['(exemplo) São Vitor 2', 'UWD1H88', 'EW 12', 'NAO']]);
+    v.setFrozenRows(1);
+  }
+  var props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('VEICULO_BOT_SEGREDO')) {
+    props.setProperty('VEICULO_BOT_SEGREDO', Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, ''));
+  }
+  if (!props.getProperty('VEICULO_LIBERADO')) props.setProperty('VEICULO_LIBERADO', 'NAO');
+  Logger.log('Instalado. Abas: ' + VC_ABA + ' e ' + VC_ABA_VINC + '.');
+  Logger.log('VEICULO_LIBERADO = ' + props.getProperty('VEICULO_LIBERADO') + ' (rode liberarSolicitacaoVeiculo() só quando for liberar).');
+  Logger.log('Segredo do bot: rode mostrarSegredoBotVeiculo() e copie para o .env do bot (VEICULO_SEGREDO).');
+}
+
+/** Mostra o segredo só no registro de execução (quem tem acesso ao editor já pode ler as propriedades). */
+function mostrarSegredoBotVeiculo() {
+  Logger.log('VEICULO_SEGREDO=' + PropertiesService.getScriptProperties().getProperty('VEICULO_BOT_SEGREDO'));
+}
+
+/** Para cada projeto em andamento, mostra as placas ligadas ao parque. Aponta o que não bateu. */
+function testarSolicitacaoVeiculo() {
+  var hoje = hojeIso(), vistos = {}, semVeiculo = [];
+  var lista = lerProjetos();
+  Logger.log('Planilha da frota: ' + vcListaFrota_().length + ' veículo(s) com placa.');
+  lista.forEach(function (p) {
+    if (!projetoAtivo(p, hoje)) return;
+    var k = p.cliente + '|' + p.parque;
+    if (vistos[k]) return;
+    vistos[k] = 1;
+    var v = vcVeiculosDoParque_(p.parque);
+    Logger.log(p.cliente + ' / ' + p.parque + ' (equipe ' + p.mats.length + ') -> ' +
+      (v.length ? v.map(function (x) { return x.placa + ' [' + (x.frota || 'sem frota') + ']'; }).join(', ') : 'NENHUM VEÍCULO'));
+    if (!v.length) semVeiculo.push(p.parque);
+  });
+  if (semVeiculo.length) {
+    Logger.log('ATENÇÃO — projetos sem veículo (ajuste o nome do parque na planilha da frota ou use a aba ' + VC_ABA_VINC + '): ' + semVeiculo.join(' | '));
+  }
+  Logger.log('Liberado agora? ' + (vcLiberado_() ? 'SIM' : 'NAO'));
+}

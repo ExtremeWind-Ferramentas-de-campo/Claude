@@ -249,6 +249,13 @@ function abSincronizar(forcar) {
 
     var gen = Utilities.getUuid().slice(0, 8), lote = {};
     Object.keys(lido.idx).forEach(function (ch) { lote[AB_PFX + gen + '_P' + ch] = JSON.stringify(lido.idx[ch]); });
+    /* 22/12/2026 (SolicitacaoVeiculo.gs): lista compacta placa/frota/parque/condutor, SEM cartão e SEM senha.
+       e = número do cartão 'EXTREME WIND n' (a frota 'EW n' que aparece no grupo do WhatsApp). */
+    lote[AB_PFX + gen + '_LISTA'] = JSON.stringify(Object.keys(lido.idx).map(function (ch) {
+      var r = lido.idx[ch], m = /EXTREME\s*WIND\s*(\d+)/i.exec(r.cartao || '');
+      return { p: r.placa, f: r.frota, q: r.parque, c: r.condutor, e: m ? m[1] : '' };
+    }));
+
     lote[AB_PFX + gen + '_META'] = JSON.stringify({
       arquivo: meta.name, atualizadoEm: eqFmtDataHora(meta.server_modified),
       lidoEm: eqFmtDataHora(new Date().toISOString())
