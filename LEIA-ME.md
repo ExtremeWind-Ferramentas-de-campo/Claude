@@ -13,7 +13,9 @@
 - **Backend `EW-Apps-Script-RDO/SolicitacaoVeiculo.gs`** (+ 2 linhas no `Code.gs` e 1 bloco no `Abastecimento.gs`,
   que agora guarda também uma lista compacta placa/frota/parque **sem cartão e sem senha**): ações `veiculoStatus`,
   `veiculoOpcoes`, `veiculoSolicitar`, `veiculoMinhas` e, só para o bot (com segredo), `veiculoFila`/`veiculoAtualizar`.
-  Histórico na aba `SOLICITACOES_VEICULO`; vínculos manuais placa↔parque na aba `VEICULO_VINCULOS`.
+  O histórico fica numa **planilha própria** (criada por `instalarSolicitacaoVeiculo()`, id na propriedade `VEICULO_SHEET_ID`),
+  aba `SOLICITACOES_VEICULO`; vínculos manuais placa↔parque na aba `VEICULO_VINCULOS`. Não usa a planilha do RDO de propósito:
+  o bot consulta a fila a cada 30 s.
 - **A espera de 60 s e o aceite das regras são conferidos no servidor** (desafio assinado), não só na tela.
   Pedido depois das 18h não é liberado automaticamente (vai ao grupo para a frota avaliar).
 - **O bot do WhatsApp** (Chico Ventania, repositório do bot) lê a fila, manda a mensagem padrão no grupo e desbloqueia na
