@@ -33,10 +33,12 @@
  *   VEICULO_LIBERADO     SIM libera / (vazio ou NAO) bloqueia
  *   VEICULO_BOT_SEGREDO  senha entre o Apps Script e o bot (criada por
  *                        instalarSolicitacaoVeiculo; copie para o .env do bot)
+ *   VEICULO_SHEET_ID     planilha própria dos pedidos (criada por instalarSolicitacaoVeiculo)
  *   Opcionais: ABAST_FROTA_ARQUIVO / ABAST_FROTA_ABA (os mesmos do Abastecimento)
  *
- * ABAS (planilha SHEET_ID, a mesma do RDO)
- *   SOLICITACOES_VEICULO   uma linha por pedido (é também o histórico)
+ * PLANILHA PRÓPRIA (criada por instalarSolicitacaoVeiculo; id na propriedade VEICULO_SHEET_ID).
+ *   Fica separada do RDO de propósito: o bot lê a fila a cada 30 s.
+ *   Aba SOLICITACOES_VEICULO   uma linha por pedido (é também o histórico)
  *   VEICULO_VINCULOS       opcional: PARQUE | PLACA | FROTA | ATIVO (SIM/NAO).
  *                          Use para ligar uma placa a um projeto quando o nome
  *                          do parque na planilha da frota não bate com o do
@@ -54,6 +56,7 @@
 
 var VC_ABA = 'SOLICITACOES_VEICULO';
 var VC_ABA_VINC = 'VEICULO_VINCULOS';
+var VC_PLANILHA_NOME = 'Solicitações de Veículo — Extreme Wind (app)';
 var VC_TZ = 'America/Recife';
 var VC_REGRAS_VERSAO = '2026-12-22';
 var VC_ESPERA_REGRAS_S = 60;          /* o balão do "declaro" só vale depois disto */
@@ -206,8 +209,7 @@ function vcListaFrota_() {
 function vcVinculos_() {
   var out = [];
   try {
-    var id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
-    var sh = SpreadsheetApp.openById(id).getSheetByName(VC_ABA_VINC);
+    var sh = vcPlanilha_(false).getSheetByName(VC_ABA_VINC);
     if (!sh || sh.getLastRow() < 2) return out;
     var v = sh.getDataRange().getValues();
     var cab = v[0].map(function (x) { return chaveNome(x); });
@@ -248,13 +250,25 @@ function vcVeiculosDoParque_(parque) {
 
 /* ===================== planilha ===================== */
 
+/** Planilha PRÓPRIA da Solicitação de Veículo (propriedade VEICULO_SHEET_ID). O bot consulta a fila a cada
+ *  30 s; por isso não usa a planilha grande do RDO (que chegou a estourar o tempo do serviço Planilhas). */
+function vcPlanilha_(criar) {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty('VEICULO_SHEET_ID');
+  if (id) return SpreadsheetApp.openById(id);
+  if (!criar) throw new Error('A planilha das solicitações ainda não foi criada. Rode instalarSolicitacaoVeiculo().');
+  var ss = SpreadsheetApp.create(VC_PLANILHA_NOME);
+  props.setProperty('VEICULO_SHEET_ID', ss.getId());
+  return ss;
+}
+
 function vcAba_(criar) {
-  var id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
-  if (!id) throw new Error('Propriedade SHEET_ID não configurada.');
-  var ss = SpreadsheetApp.openById(id);
+  var ss = vcPlanilha_(criar);
   var sh = ss.getSheetByName(VC_ABA);
   if (!sh && criar) {
-    sh = ss.insertSheet(VC_ABA);
+    var padrao = ss.getSheets()[0];
+    if (padrao && ss.getSheets().length === 1 && padrao.getLastRow() === 0) { sh = padrao; sh.setName(VC_ABA); }   /* aproveita a aba vazia de uma planilha nova */
+    else sh = ss.insertSheet(VC_ABA);
     sh.getRange(1, 1, 1, VC_CAB.length).setValues([VC_CAB]).setFontWeight('bold');
     sh.setFrozenRows(1);
   }
@@ -486,8 +500,7 @@ function veiculoLinha(d) {
 
 function instalarSolicitacaoVeiculo() {
   vcAba_(true);
-  var id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
-  var ss = SpreadsheetApp.openById(id);
+  var ss = vcPlanilha_(true);
   if (!ss.getSheetByName(VC_ABA_VINC)) {
     var v = ss.insertSheet(VC_ABA_VINC);
     v.getRange(1, 1, 1, 4).setValues([['PARQUE', 'PLACA', 'FROTA', 'ATIVO']]).setFontWeight('bold');
@@ -499,7 +512,8 @@ function instalarSolicitacaoVeiculo() {
     props.setProperty('VEICULO_BOT_SEGREDO', Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, ''));
   }
   if (!props.getProperty('VEICULO_LIBERADO')) props.setProperty('VEICULO_LIBERADO', 'NAO');
-  Logger.log('Instalado. Abas: ' + VC_ABA + ' e ' + VC_ABA_VINC + '.');
+  Logger.log('Instalado. Planilha: ' + ss.getUrl());
+  Logger.log('Abas: ' + VC_ABA + ' (histórico dos pedidos) e ' + VC_ABA_VINC + ' (ligações manuais placa x parque).');
   Logger.log('VEICULO_LIBERADO = ' + props.getProperty('VEICULO_LIBERADO') + ' (rode liberarSolicitacaoVeiculo() só quando for liberar).');
   Logger.log('Segredo do bot: rode mostrarSegredoBotVeiculo() e copie para o .env do bot (VEICULO_SEGREDO).');
 }
