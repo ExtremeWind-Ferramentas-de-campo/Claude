@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<script src="../guard.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://script.google.com https://script.googleusercontent.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'">
+<meta name="theme-color" content="#26374F">
+<title>Solicitação de Veículo | Extreme Wind</title>
+<!--
+  SOLICITAÇÃO DE VEÍCULO (22/12/2026)
+  O técnico pede o desbloqueio do carro da equipe. Fluxo:
+    1) regras de liberação + espera de 60 s + "declaro que li e estou ciente";
+    2) formulário (equipe, solicitante e supervisor vêm do login; placa só do parque do projeto);
+    3) protocolo. O bot do WhatsApp (Chico Ventania) avisa o grupo e libera na Getrak.
+  Backend: ações veiculo* em EW-Apps-Script-RDO/SolicitacaoVeiculo.gs (mesmo Apps Script do login).
+  Travada pelo servidor enquanto a propriedade VEICULO_LIBERADO não for SIM.
+  A espera de 60 s também é conferida no servidor (desafio assinado) — não basta mexer na tela.
+-->
+<script>try{var t=localStorage.getItem("ew_tema");if(!t&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches)t="escuro";document.documentElement.setAttribute("data-tema",t==="escuro"?"escuro":"claro")}catch(e){}</script>
+<link rel="stylesheet" href="../ew-form.css">
+<style>
+  body{padding-bottom:40px}
+  .sv-bloco{background:var(--branco);border:1px solid var(--azul-borda);border-radius:var(--radius);padding:16px 14px;margin-bottom:14px}
+  .sv-bloco h2{margin:0 0 6px;font-size:17px;color:var(--azul-escuro)}
+  .sv-sub{margin:0 0 12px;font-size:13px;color:var(--muted)}
+  .sv-msg{display:none;margin:0 0 12px;padding:11px 13px;border-radius:10px;font-size:14px;line-height:1.4}
+  .sv-msg.on{display:block}
+  .sv-msg.ruim{background:rgba(192,57,43,.10);border:1px solid var(--erro);color:var(--erro)}
+  .sv-msg.bom{background:rgba(15,110,79,.10);border:1px solid #0F6E4F;color:#0F6E4F}
+  .sv-msg.aviso{background:rgba(194,106,18,.12);border:1px solid #c26a12;color:#8a4a0b}
+  html[data-tema="escuro"] .sv-msg.bom{color:#6fd3ae;border-color:#6fd3ae}
+  html[data-tema="escuro"] .sv-msg.aviso{color:#f0b46a;border-color:#f0b46a}
+  .sv-gira{display:inline-block;width:16px;height:16px;border:2px solid var(--azul-borda);border-top-color:var(--azul);border-radius:50%;animation:svgira .8s linear infinite;vertical-align:-3px;margin-right:8px}
+  @keyframes svgira{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){.sv-gira{animation:none}}
+
+  /* regras */
+  .sv-regras{margin:0 0 14px;padding-left:22px}
+  .sv-regras li{margin:0 0 9px;line-height:1.45;font-size:15px}
+  .sv-regras li::marker{font-weight:700;color:var(--azul)}
+  .sv-espera{border:1px solid var(--azul-borda);border-radius:10px;padding:12px;background:var(--azul-fundo);font-size:14px}
+  .sv-barra{height:8px;border-radius:6px;background:var(--azul-borda);overflow:hidden;margin-top:8px}
+  .sv-barra i{display:block;height:100%;width:0;background:var(--azul-medio);transition:width 1s linear}
+
+  /* balão da declaração */
+  .sv-fundo{position:fixed;inset:0;background:rgba(15,23,36,.55);display:none;align-items:center;justify-content:center;padding:18px;z-index:80}
+  .sv-fundo.on{display:flex}
+  .sv-balao{background:var(--branco);color:var(--texto);border:2px solid var(--azul);border-radius:18px;max-width:460px;width:100%;padding:20px 18px;box-shadow:0 18px 50px rgba(0,0,0,.35)}
+  .sv-balao h3{margin:0 0 8px;font-size:17px;color:var(--azul-escuro)}
+  .sv-balao p{margin:0 0 14px;font-size:15px;line-height:1.5}
+  .sv-aceite{display:flex;gap:10px;align-items:flex-start;padding:12px;border:1px solid var(--azul-borda);border-radius:10px;background:var(--azul-fundo);margin-bottom:14px;cursor:pointer}
+  .sv-aceite input{width:22px;height:22px;flex:0 0 auto;margin-top:1px}
+  .sv-aceite span{font-size:14.5px;line-height:1.4;font-weight:600}
+  .sv-bts{display:flex;gap:10px;flex-wrap:wrap}
+  .sv-bt{flex:1;min-width:140px;border:1px solid var(--azul);background:var(--azul);color:#fff;border-radius:10px;padding:13px 16px;font-size:15px;font-weight:700;cursor:pointer}
+  .sv-bt:disabled{opacity:.45;cursor:not-allowed}
+  .sv-bt.sec{background:transparent;color:var(--azul)}
+  html[data-tema="escuro"] .sv-bt{color:#0F1724}
+  html[data-tema="escuro"] .sv-bt.sec{color:var(--azul)}
+
+  /* formulário */
+  .sv-fixos{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;margin:0 0 16px}
+  .sv-fixos dt{font-size:12px;color:var(--muted);margin:0}
+  .sv-fixos dd{margin:0;font-weight:700;overflow-wrap:anywhere}
+  .sv-fixos .larga{grid-column:1/-1}
+  .sv-campo{margin:0 0 14px}
+  .sv-campo > label,.sv-campo > .rot2{display:block;font-size:14px;font-weight:700;color:var(--azul);margin:0 0 6px}
+  .sv-campo small{display:block;font-size:12px;color:var(--muted);margin-top:4px}
+  .sv-campo input[type=text],.sv-campo input[type=date],.sv-campo input[type=time]{box-sizing:border-box;max-width:100%;min-width:0;width:100%;padding:12px 11px;font-size:16px;border:1px solid var(--azul-borda);border-radius:10px;background:var(--branco);color:var(--texto);font-family:inherit}
+  .sv-campo input:focus-visible{outline:2px solid var(--azul);outline-offset:1px}
+  .sv-dois{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .sv-opcoes{display:grid;gap:8px}
+  .sv-opcao{position:relative;display:block}
+  .sv-opcao input{position:absolute;opacity:0;pointer-events:none}
+  .sv-opcao span{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;padding:10px 12px;border:1.5px solid var(--azul-borda);border-radius:10px;background:var(--branco);font-weight:700;cursor:pointer}
+  .sv-opcao span em{font-style:normal;font-weight:500;font-size:13px;color:var(--muted)}
+  .sv-opcao input:checked + span{border-color:var(--azul);background:var(--azul);color:#fff}
+  .sv-opcao input:checked + span em{color:#e8eef7}
+  html[data-tema="escuro"] .sv-opcao input:checked + span{color:#0F1724}
+  html[data-tema="escuro"] .sv-opcao input:checked + span em{color:#1b2a40}
+  .sv-opcao input:focus-visible + span{outline:2px solid var(--azul);outline-offset:2px}
+  .sv-sn{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .sv-previa{white-space:pre-wrap;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:1.5;border:1px dashed var(--azul-borda);border-radius:10px;padding:10px 12px;background:var(--azul-fundo);margin:8px 0 0}
+  details.sv-det summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--azul)}
+  .sv-erro-campo{border-color:var(--erro)!important}
+
+  /* fim + minhas */
+  .sv-fim{border-top:4px solid #0F6E4F}
+  .sv-fim.frota{border-top-color:#c26a12}
+  .sv-prot{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:18px;font-weight:700;letter-spacing:.04em;overflow-wrap:anywhere}
+  .sv-lista{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+  .sv-item{border:1px solid var(--azul-borda);border-radius:10px;padding:10px 12px;background:var(--branco)}
+  .sv-item b{display:block;font-size:14px}
+  .sv-item small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px;overflow-wrap:anywhere}
+  .sv-chip{display:inline-block;font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;margin-top:6px;background:var(--azul-borda);color:var(--azul-escuro)}
+  .sv-chip.ok{background:#d9f1e6;color:#0F6E4F}
+  .sv-chip.espera{background:#fdeccf;color:#8a4a0b}
+  .sv-chip.ruim{background:#fbdcd8;color:#a3281b}
+  @media (max-width:420px){.sv-fixos,.sv-dois{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="topo">
+  <a class="voltar" href="../index.html#ferramentas" title="Voltar" aria-label="Voltar">&#8592;</a>
+  <img class="ew-logo" src="../logo-ew.png" alt="Extreme Wind Blade Services">
+  <div><h1>Solicitação de Veículo</h1><p id="tSub">Desbloqueio do carro da equipe</p></div>
+  <div class="ew-acoes"><button type="button" class="ew-tema" id="ewTema" title="Alternar tema">&#127769;</button></div>
+</div>
+
+<main class="folha">
+  <div class="sv-msg" id="msg" role="status" aria-live="polite"></div>
+
+  <section class="sv-bloco" id="vCarregando"><span class="sv-gira" aria-hidden="true"></span>Carregando os dados do seu projeto…</section>
+
+  <section class="sv-bloco" id="vAviso" hidden>
+    <h2 id="avisoTit">Indisponível</h2>
+    <p class="sv-sub" id="avisoTxt"></p>
+    <div class="sv-bts"><a class="sv-bt sec" href="../index.html#ferramentas" style="text-align:center;text-decoration:none">Voltar ao menu</a><button type="button" class="sv-bt" id="btRecarregar">Tentar de novo</button></div>
+  </section>
+
+  <!-- 1) regras -->
+  <section class="sv-bloco" id="vRegras" hidden>
+    <h2>Informamos que temos regras para liberação</h2>
+    <p class="sv-sub">Leia tudo com atenção. Depois de 1 minuto aparece a declaração para você confirmar.</p>
+    <ol class="sv-regras" id="listaRegras"></ol>
+    <div class="sv-espera" id="espera">
+      <span id="esperaTxt">Aguarde <b id="seg">60</b> s para continuar…</span>
+      <div class="sv-barra"><i id="barra"></i></div>
+    </div>
+  </section>
+
+  <!-- 2) formulário -->
+  <section class="sv-bloco" id="vForm" hidden>
+    <h2>Dados da solicitação</h2>
+    <p class="sv-sub">Equipe, supervisor e solicitante vêm do seu login e não podem ser alterados.</p>
+    <dl class="sv-fixos">
+      <div><dt>Equipe</dt><dd id="fEquipe">—</dd></div>
+      <div><dt>Supervisor</dt><dd id="fSup">—</dd></div>
+      <div class="larga"><dt>Solicitante</dt><dd id="fNome">—</dd></div>
+    </dl>
+
+    <div class="sv-campo" id="cVeiculo">
+      <span class="rot2">Veículo</span>
+      <div class="sv-opcoes" id="opcVeiculo"></div>
+    </div>
+
+    <div class="sv-campo">
+      <label for="fData">Data</label>
+      <input type="date" id="fData">
+    </div>
+    <div class="sv-dois">
+      <div class="sv-campo"><label for="fSaida">Horário de saída</label><input type="time" id="fSaida"></div>
+      <div class="sv-campo"><label for="fRetorno">Retorno</label><input type="time" id="fRetorno"></div>
+    </div>
+    <div class="sv-campo">
+      <label for="fDestino">Destino</label>
+      <input type="text" id="fDestino" maxlength="120" autocomplete="off" placeholder="Ex.: centro da cidade">
+    </div>
+    <div class="sv-campo">
+      <label for="fMotivo">Motivo</label>
+      <input type="text" id="fMotivo" maxlength="160" autocomplete="off" placeholder="Ex.: academia e janta">
+    </div>
+    <div class="sv-campo" id="cLimite">
+      <span class="rot2">O destino fica dentro da cidade e a até 20 km?</span>
+      <div class="sv-sn">
+        <label class="sv-opcao"><input type="radio" name="limite" value="sim"><span>Sim</span></label>
+        <label class="sv-opcao"><input type="radio" name="limite" value="nao"><span>Não</span></label>
+      </div>
+      <small>Fora da cidade ou acima de 20 km: fale com o seu supervisor, ele encaminha ao setor responsável.</small>
+    </div>
+
+    <div class="sv-msg aviso" id="avisoHora"></div>
+    <div class="sv-msg ruim" id="avisoLimite">Fora da cidade ou acima de 20 km a solicitação é feita ao seu supervisor, não por aqui.</div>
+
+    <details class="sv-det">
+      <summary>Ver a mensagem que será enviada ao grupo</summary>
+      <div class="sv-previa" id="previa"></div>
+    </details>
+
+    <div class="sv-bts" style="margin-top:16px">
+      <button type="button" class="sv-bt" id="btEnviar">Enviar solicitação</button>
+    </div>
+  </section>
+
+  <!-- 3) resultado -->
+  <section class="sv-bloco sv-fim" id="vFim" hidden>
+    <h2 id="fimTit">Solicitação enviada</h2>
+    <p class="sv-sub" id="fimTxt"></p>
+    <div class="sv-campo"><span class="rot2">Protocolo</span><div class="sv-prot" id="fimProt">—</div></div>
+    <div class="sv-bts"><button type="button" class="sv-bt sec" id="btNova">Fazer outra solicitação</button><a class="sv-bt" href="../index.html#ferramentas" style="text-align:center;text-decoration:none">Voltar ao menu</a></div>
+  </section>
+
+  <section class="sv-bloco" id="vMinhas" hidden>
+    <h2>Minhas solicitações</h2>
+    <p class="sv-sub">As últimas 8. Atualiza sozinho enquanto esta tela está aberta.</p>
+    <ul class="sv-lista" id="listaMinhas"></ul>
+  </section>
+</main>
+
+<!-- balão da declaração (aparece depois de 60 s) -->
+<div class="sv-fundo" id="fundo" role="dialog" aria-modal="true" aria-labelledby="balaoTit">
+  <div class="sv-balao">
+    <h3 id="balaoTit">Confirmação de leitura</h3>
+    <p id="balaoTxt"></p>
+    <label class="sv-aceite"><input type="checkbox" id="chkAceite"><span>Li as restrições e estou ciente delas.</span></label>
+    <div class="sv-bts">
+      <a class="sv-bt sec" href="../index.html#ferramentas" style="text-align:center;text-decoration:none">Cancelar</a>
+      <button type="button" class="sv-bt" id="btContinuar" disabled>Declaro e continuar</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* Mesmo Apps Script do login e do RDO. Se trocar o endereço lá, troque aqui. */
+const ENDPOINT = "https://script.google.com/macros/s/AKfycbxoOpV339g76UpYa7sO28C6lS99TAz7po2c0dNAk0i1X1HgsyKC_KXIuuBAS7qbBzLG/exec";
+
+const $ = id => document.getElementById(id);
+const p2 = n => String(n).padStart(2,'0');
+function esc(t){ return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+/* ---------------- tema (mesma chave do RDO) ---------------- */
+(function(){
+  const b = $('ewTema');
+  function pinta(){ b.innerHTML = document.documentElement.getAttribute('data-tema') === 'escuro' ? '&#9728;&#65039;' : '&#127769;'; }
+  pinta();
+  b.addEventListener('click', ()=>{
+    const novo = document.documentElement.getAttribute('data-tema') === 'escuro' ? 'claro' : 'escuro';
+    document.documentElement.setAttribute('data-tema', novo);
+    try{ localStorage.setItem('ew_tema', novo); }catch(_){}
+    pinta();
+  });
+})();
+
+/* ---------------- sessão (o guard.js já barrou quem não tem) ---------------- */
+function sessao(){
+  try{
+    const s = JSON.parse(localStorage.getItem('ew_sessao') || 'null');
+    if(!s || !s.token || !s.exp || s.exp <= Date.now()) return null;
+    return s;
+  }catch(_){ return null; }
+}
+const S = sessao() || {};
+function sessaoCaiu(){
+  try{ localStorage.removeItem('ew_sessao'); }catch(_){}
+  location.replace('../index.html');
+}
+
+/* ---------------- servidor: POST e, se o navegador barrar, JSONP ---------------- */
+function jsonp(params){
+  return new Promise(resolve=>{
+    const cb = '__vcCb' + Date.now() + Math.floor(Math.random()*1000);
+    let pronto = false;
+    window[cb] = j => { pronto = true; resolve(j); try{ delete window[cb]; }catch(_){ window[cb] = null; } };
+    let qs = 'callback=' + cb;
+    Object.keys(params).forEach(k => { if(params[k] != null) qs += '&' + k + '=' + encodeURIComponent(params[k]); });
+    const sc = document.createElement('script');
+    sc.src = ENDPOINT + '?' + qs;
+    sc.onerror = ()=>{ if(!pronto) resolve(null); };
+    document.head.appendChild(sc);
+    setTimeout(()=>{ if(!pronto) resolve(null); }, 45000);
+  });
+}
+async function chamar(corpo){
+  let j = null;
+  try{
+    const r = await fetch(ENDPOINT, {method:'POST', body: JSON.stringify(corpo)});
+    j = await r.json();
+  }catch(_){ j = null; }
+  if(!j) j = await jsonp(corpo);
+  return j;
+}
+
+/* ---------------- mensagens ---------------- */
+const msg = $('msg');
+function alerta(tipo, texto){
+  msg.className = 'sv-msg on ' + tipo; msg.textContent = texto;
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+function limpar(){ msg.className = 'sv-msg'; msg.textContent = ''; }
+
+const TELAS = ['vCarregando','vAviso','vRegras','vForm','vFim'];
+function mostrar(id){ TELAS.forEach(t => { $(t).hidden = (t !== id); }); }
+
+/* ---------------- estado ---------------- */
+let D = null;               // resposta de veiculoOpcoes
+let chaveEnvio = null;      // evita pedido em duplicidade se a resposta se perder
+let timerRegras = null, timerMinhas = null;
+
+async function carregar(){
+  limpar(); mostrar('vCarregando'); $('vMinhas').hidden = true;
+  fecharBalao();
+  if(!navigator.onLine){ aviso('Sem internet', 'A solicitação precisa de internet para falar com o servidor. Tente de novo quando tiver sinal.'); return; }
+  const j = await chamar({acao:'veiculoOpcoes', token:S.token});
+  if(!j){ aviso('Sem resposta do servidor', 'Não consegui falar com o servidor agora. Confira a internet e tente de novo.'); return; }
+  if(j.sessao === false){ sessaoCaiu(); return; }
+  if(j.bloqueado){ aviso('Ainda não liberado', 'A Solicitação de Veículo ainda não foi liberada. Assim que for, este card destrava no menu.'); return; }
+  if(!j.ok){ aviso('Não foi possível continuar', j.erro || 'Erro desconhecido.'); return; }
+  D = j;
+  desenharMinhas(j.minhas || []);
+  if(!j.projeto){ aviso('Sem projeto em andamento', j.aviso || 'Você não está em nenhum projeto em andamento.'); return; }
+  if(!j.veiculos || !j.veiculos.length){ aviso('Sem veículo cadastrado', j.aviso || 'Não há veículo cadastrado para o seu parque.'); return; }
+  iniciarRegras();
+}
+function aviso(titulo, texto){
+  $('avisoTit').textContent = titulo; $('avisoTxt').textContent = texto; mostrar('vAviso');
+}
+$('btRecarregar').addEventListener('click', carregar);
+
+/* ---------------- 1) regras + espera de 60 s ---------------- */
+function iniciarRegras(){
+  $('listaRegras').innerHTML = D.regras.map(r => '<li>' + esc(r) + '</li>').join('');
+  $('balaoTxt').textContent = D.declaracao;
+  $('chkAceite').checked = false; $('btContinuar').disabled = true;
+  mostrar('vRegras');
+  window.scrollTo(0,0);
+  const total = D.espera || 60, ini = Date.now();
+  $('seg').textContent = total; $('barra').style.width = '0';
+  clearInterval(timerRegras);
+  timerRegras = setInterval(()=>{
+    // conta pelo relógio (se a aba ficar em segundo plano o tempo continua valendo)
+    const falta = Math.max(0, total - Math.floor((Date.now() - ini) / 1000));
+    $('seg').textContent = falta;
+    $('barra').style.width = Math.min(100, ((total - falta) / total) * 100) + '%';
+    if(falta <= 0){
+      clearInterval(timerRegras);
+      $('esperaTxt').textContent = 'Pronto! Confirme a leitura para continuar.';
+      abrirBalao();
+    }
+  }, 500);
+}
+function abrirBalao(){ $('fundo').classList.add('on'); }
+function fecharBalao(){ $('fundo').classList.remove('on'); }
+$('chkAceite').addEventListener('change', e => { $('btContinuar').disabled = !e.target.checked; });
+$('btContinuar').addEventListener('click', ()=>{
+  if(!$('chkAceite').checked) return;
+  fecharBalao(); iniciarForm();
+});
+
+/* ---------------- 2) formulário ---------------- */
+function somaDias(iso, n){
+  const [a,m,d] = iso.split('-').map(Number);
+  const dt = new Date(Date.UTC(a, m-1, d + n));
+  return dt.getUTCFullYear() + '-' + p2(dt.getUTCMonth()+1) + '-' + p2(dt.getUTCDate());
+}
+function dataBr(iso){ const [a,m,d] = String(iso||'').split('-'); return d && m ? d + '/' + m : (iso || ''); }
+
+function iniciarForm(){
+  limpar();
+  $('fEquipe').textContent = D.projeto.equipe || '—';
+  $('fSup').textContent = D.projeto.supervisor || '—';
+  $('fNome').textContent = D.nome || S.nome || '—';
+  // veículos do parque: só os dele
+  $('opcVeiculo').innerHTML = D.veiculos.map((v, i) =>
+    '<label class="sv-opcao"><input type="radio" name="veiculo" value="' + esc(v.placa) + '"' + (D.veiculos.length === 1 ? ' checked' : '') + '>' +
+    '<span>' + esc(v.placa) + '<em>' + esc(v.frota ? 'Frota ' + v.frota : '') + '</em></span></label>').join('');
+  const f = $('fData');
+  f.min = D.hoje; f.max = somaDias(D.hoje, D.diasAdiante); f.value = D.hoje;
+  $('fSaida').value = ''; $('fRetorno').value = ''; $('fDestino').value = ''; $('fMotivo').value = '';
+  document.querySelectorAll('input[name=limite]').forEach(r => r.checked = false);
+  chaveEnvio = (crypto && crypto.randomUUID) ? crypto.randomUUID() : ('k' + Date.now() + Math.random().toString(16).slice(2));
+  const hora = Number((D.agora || '00:00').split(':')[0]);
+  const av = $('avisoHora');
+  if(hora >= D.horaLimite){
+    av.textContent = 'Agora são ' + D.agora + ': depois das ' + D.horaLimite + 'h a liberação não é automática. O pedido vai para o grupo e depende da avaliação do setor de frota.';
+    av.classList.add('on');
+  } else { av.classList.remove('on'); av.textContent = ''; }
+  $('avisoLimite').classList.remove('on');
+  mostrar('vForm'); atualizarPrevia(); window.scrollTo(0,0);
+}
+
+function valores(){
+  const r = document.querySelector('input[name=veiculo]:checked');
+  const l = document.querySelector('input[name=limite]:checked');
+  return {
+    placa: r ? r.value : '', data: $('fData').value, saida: $('fSaida').value, retorno: $('fRetorno').value,
+    destino: $('fDestino').value.trim(), motivo: $('fMotivo').value.trim(), limite: l ? l.value : ''
+  };
+}
+function frotaDa(placa){ const v = (D.veiculos||[]).find(x => x.placa === placa); return v ? v.frota : ''; }
+
+/* mesma mensagem que o bot manda no grupo (o bot monta a versão final) */
+function atualizarPrevia(){
+  const v = valores();
+  $('previa').textContent =
+    'Equipe: ' + (D.projeto.equipe||'') + '\n' +
+    'SOLICITANTE : ' + (D.nome||S.nome||'') + '\n' +
+    'Data: ' + dataBr(v.data) + '\n' +
+    'Destino : ' + v.destino + '\n' +
+    'Motivo: ' + v.motivo + '\n' +
+    'Horário saída : ' + v.saida + '\n' +
+    'Retorno : ' + v.retorno + '\n' +
+    'Supervisor : ' + (D.projeto.supervisor||'') + '\n' +
+    'Placa: ' + v.placa + '\n' +
+    'Frota: ' + (frotaDa(v.placa) || '-');
+}
+['fData','fSaida','fRetorno','fDestino','fMotivo'].forEach(id => $(id).addEventListener('input', atualizarPrevia));
+$('opcVeiculo').addEventListener('change', atualizarPrevia);
+document.querySelectorAll('input[name=limite]').forEach(r => r.addEventListener('change', ()=>{
+  $('avisoLimite').classList.toggle('on', valores().limite === 'nao');
+}));
+
+function marcarErro(id){
+  const el = $(id); if(!el) return;
+  el.classList.add('sv-erro-campo'); el.focus && el.focus();
+  setTimeout(()=> el.classList.remove('sv-erro-campo'), 3000);
+}
+function validar(){
+  const v = valores();
+  if(!v.placa){ alerta('ruim', 'Escolha o veículo.'); return null; }
+  if(!v.data){ alerta('ruim', 'Informe a data.'); marcarErro('fData'); return null; }
+  if(v.data < D.hoje || v.data > somaDias(D.hoje, D.diasAdiante)){ alerta('ruim', 'A data precisa ser de hoje até ' + dataBr(somaDias(D.hoje, D.diasAdiante)) + '.'); marcarErro('fData'); return null; }
+  if(!v.saida){ alerta('ruim', 'Informe o horário de saída.'); marcarErro('fSaida'); return null; }
+  if(!v.retorno){ alerta('ruim', 'Informe o horário de retorno.'); marcarErro('fRetorno'); return null; }
+  if(v.retorno <= v.saida){ alerta('ruim', 'O retorno precisa ser depois da saída (no mesmo dia).'); marcarErro('fRetorno'); return null; }
+  if(v.destino.length < 3){ alerta('ruim', 'Informe o destino.'); marcarErro('fDestino'); return null; }
+  if(v.motivo.length < 3){ alerta('ruim', 'Informe o motivo.'); marcarErro('fMotivo'); return null; }
+  if(!v.limite){ alerta('ruim', 'Responda se o destino fica dentro da cidade e a até 20 km.'); return null; }
+  if(v.limite !== 'sim'){ alerta('ruim', 'Fora da cidade ou acima de 20 km a solicitação é feita ao seu supervisor, não por aqui.'); return null; }
+  return v;
+}
+
+let enviando = false;
+$('btEnviar').addEventListener('click', async ()=>{
+  if(enviando) return;
+  limpar();
+  const v = validar(); if(!v) return;
+  enviando = true; const bt = $('btEnviar'), rot = bt.textContent;
+  bt.disabled = true; bt.textContent = 'Enviando…';
+  const j = await chamar({
+    acao:'veiculoSolicitar', token:S.token, chave:chaveEnvio, desafio:D.desafio,
+    placa:v.placa, data:v.data, saida:v.saida, retorno:v.retorno, destino:v.destino, motivo:v.motivo,
+    aceite:true, dentroLimite:true
+  });
+  enviando = false; bt.disabled = false; bt.textContent = rot;
+  if(!j){ alerta('ruim', 'Sem resposta do servidor. Confira a internet e toque em Enviar de novo — o pedido não fica duplicado.'); return; }
+  if(j.sessao === false){ sessaoCaiu(); return; }
+  if(j.releia){ alerta('aviso', j.erro || 'Leia as regras de novo.'); if(j.vencido) carregar(); return; }
+  if(!j.ok){ alerta('ruim', j.erro || 'Não foi possível enviar.'); return; }
+  concluir(j);
+});
+
+/* ---------------- 3) resultado ---------------- */
+function concluir(j){
+  const frota = j.modo === 'FROTA';
+  $('vFim').classList.toggle('frota', frota);
+  $('fimTit').textContent = frota ? 'Pedido registrado — aguardando a frota' : 'Solicitação enviada!';
+  $('fimTxt').textContent = frota
+    ? 'Como o pedido foi feito depois das ' + D.horaLimite + 'h, ele vai para o grupo mas NÃO é liberado automaticamente: o setor de frota avalia.'
+    : 'O Chico Ventania vai avisar o grupo e liberar o veículo na Getrak. Acompanhe o andamento abaixo.';
+  $('fimProt').textContent = j.id || '—';
+  mostrar('vFim'); window.scrollTo(0,0);
+  atualizarMinhas();
+  clearInterval(timerMinhas);
+  timerMinhas = setInterval(atualizarMinhas, 20000);
+}
+$('btNova').addEventListener('click', ()=>{ clearInterval(timerMinhas); carregar(); });
+
+const ROT = {
+  PENDENTE:['Na fila do bot','espera'], PROCESSANDO:['Em andamento','espera'], LIBERADO:['Veículo liberado','ok'],
+  AGENDADO:['Liberação agendada','ok'], AGUARDA_FROTA:['Aguardando o setor de frota','espera'],
+  FALHA:['Falha na liberação — avise a frota','ruim'], RECUSADO:['Recusado','ruim'], CANCELADO:['Cancelado','ruim'], ENCERRADO:['Encerrado','']
+};
+function desenharMinhas(lista){
+  const ul = $('listaMinhas'), box = $('vMinhas');
+  if(!lista.length){ box.hidden = true; return; }
+  box.hidden = false;
+  ul.innerHTML = lista.map(o => {
+    const r = ROT[o.status] || [o.status, ''];
+    return '<li class="sv-item"><b>' + esc(o.placa) + (o.frota ? ' · ' + esc(o.frota) : '') + ' — ' + esc(dataBr(o.data)) + ' ' + esc(o.saida) + ' às ' + esc(o.retorno) + '</b>' +
+      '<small>' + esc(o.destino) + ' · ' + esc(o.motivo) + '</small>' +
+      '<small>Protocolo ' + esc(o.id) + '</small>' +
+      '<span class="sv-chip ' + r[1] + '">' + esc(r[0]) + '</span>' +
+      (o.detalhe ? '<small>' + esc(o.detalhe) + '</small>' : '') + '</li>';
+  }).join('');
+}
+async function atualizarMinhas(){
+  if(!navigator.onLine || document.hidden) return;
+  const j = await chamar({acao:'veiculoMinhas', token:S.token});
+  if(j && j.ok) desenharMinhas(j.minhas || []);
+}
+
+carregar();
+</script>
+</body>
+</html>
