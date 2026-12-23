@@ -2,6 +2,13 @@
 
 ## Histórico de versões
 
+### v1.12.1 — 23/12/2026 — Técnico volta a pedir só o carro do projeto dele
+
+- A Solicitação de Veículo volta a listar e aceitar **somente os carros do projeto do técnico** (parque + condutor da equipe no RDO + `VEICULO_VINCULOS`).
+  A v1.11.0 tinha aberto para carros de qualquer projeto ativo; o servidor agora recusa carro de outro projeto ("não pertence ao parque do seu projeto").
+- **Continua:** liberação automática só das 06:00 às 18:00 (hora local do veículo; fora disso só a administração) e o aviso de até 15 min. A tela não mudou.
+- Apps Script do RDO: versão 71.
+
 ### v1.12.0 — 23/12/2026 — Controle de Frota sai do Ferramentas de Campo e vai para o Portal Administrativo
 
 - **Removidos:** a tela `controle-frota/` e o card "Controle de Frota" do menu (v1.11.0). Os administrativos agora usam o módulo **Frota › Controle de veículos**
