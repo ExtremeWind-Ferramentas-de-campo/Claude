@@ -2,7 +2,7 @@
 
 ## Histórico de versões
 
-### v1.13.0 — 23/12/2026 — Checklist de Equipamentos Individuais dentro de Meus Equipamentos (site no GitHub; Apps Script do RDO AINDA NÃO atualizado)
+### v1.13.0 — 23/12/2026 — Checklist de Equipamentos Individuais dentro de Meus Equipamentos (site no GitHub 921f92e; Apps Script do RDO versão 72)
 
 - **Meus Equipamentos** ganha a 4ª aba **Checklist**: um resumo da semana (Wnn, quantos itens no nome dele e a situação: a fazer, enviado, aprovado, reprovado, correção enviada, prazo perdido)
   e o botão **Fazer checklist** (ou "Ver checklist" / "Corrigir fotos"), que abre `Checklist Almoxarifado/equipamentos-individuais.html` em **tela cheia**. O "‹ Voltar" de lá volta para essa aba.
