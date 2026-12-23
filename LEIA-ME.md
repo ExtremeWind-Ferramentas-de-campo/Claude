@@ -2,6 +2,13 @@
 
 ## Histórico de versões
 
+### v1.14.0 — 23/12/2026 — Equipamentos Individuais sai do painel de checklists; sem menção a bônus
+
+- O card **Equipamentos Individuais** saiu do painel Almoxarifado — Segurança (com o aviso de situação que ele mostrava). O checklist fica só na aba **Checklist** de Meus Equipamentos.
+- `prazos.js`: o prazo `epi` saiu da lista (e do grupo `almoxarifado` do menu), porque não há mais card para dar baixa; a aba Checklist já mostra a situação da semana.
+- Textos para o técnico sem a palavra "bônus": aprovado = "Checklist da semana concluído"; prazo vencido = "Prazo de correção encerrado". A regra de prazos não mudou.
+- Lado do Portal: v1.31.1 (avisos do sino e aba Checklists sem "bônus").
+
 ### v1.13.0 — 23/12/2026 — Checklist de Equipamentos Individuais dentro de Meus Equipamentos (site no GitHub 921f92e; Apps Script do RDO versão 72)
 
 - **Meus Equipamentos** ganha a 4ª aba **Checklist**: um resumo da semana (Wnn, quantos itens no nome dele e a situação: a fazer, enviado, aprovado, reprovado, correção enviada, prazo perdido)

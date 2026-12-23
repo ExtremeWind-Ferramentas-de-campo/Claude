@@ -107,7 +107,6 @@
   .app-card .txt,.opt-card .txt{display:flex;flex-direction:column;gap:4px;align-items:center}
   .opt-title{font-size:1.05rem;font-weight:800;line-height:1.2;margin-top:4px}
   .opt-desc{font-size:.83rem;color:var(--muted);line-height:1.35}
-  .ei-aviso{font-weight:700;margin-top:3px}.ei-aviso.nok{color:#c0392b}.ei-aviso.ok{color:#1d7a4b}
   .opt-card .go{margin-top:6px;font-size:.84rem;font-weight:700;color:var(--c);display:flex;align-items:center;gap:6px}
   .opt-card .go i{transition:transform .18s ease}
   .opt-card:hover .go i{transform:translateX(4px)}
@@ -229,19 +228,9 @@
         <span class="go"><span class="rot">Abrir</span> <i class="fas fa-arrow-up-right-from-square"></i></span>
       </a>
 
-      <!-- 21/12/2026 (v1.7.0): Equipamentos Individuais deixou o forms.app e virou
-           página do site, com travas no preenchimento; grava na pasta
-           6 - PENDENCIA DE CHECKLIST. Link antigo, para voltar se precisar:
-           https://099hu7e7.forms.app/checklistquipamentosindividuais -->
-      <a class="opt-card" href="../meus-dados/equipamentos.html#checklist" style="--c:#1d7a4b" data-ew-prazo="epi">
-        <span class="ico"><i class="fas fa-user-shield"></i></span>
-        <span class="txt">
-          <span class="opt-title">Equipamentos Individuais</span>
-          <span class="opt-desc">Trabalhos internos e plataforma — EPI do técnico</span>
-          <span class="opt-desc ei-aviso" id="eiAviso" hidden></span>
-        </span>
-        <span class="go"><span class="rot">Abrir</span> <i class="fas fa-arrow-right"></i></span>
-      </a>
+      <!-- 23/12/2026 (v1.14.0): Equipamentos Individuais saiu deste painel e fica só na aba
+           Checklist de Meus Equipamentos (meus-dados/equipamentos.html#checklist).
+           Link antigo do forms.app: https://099hu7e7.forms.app/checklistquipamentosindividuais -->
 
       <a class="opt-card" href="https://checklist.forms.app/formulario-de-ferramentas"
          target="_blank" rel="noopener noreferrer" style="--c:#8a6d1f" data-ew-prazo="ferramentas">
@@ -294,30 +283,6 @@ document.getElementById('year').textContent = new Date().getFullYear();
     var dark=cur==='dark'||(!cur&&window.matchMedia('(prefers-color-scheme:dark)').matches);
     var next=dark?'light':'dark'; localStorage.setItem(KEY,next); apply(next);
   });
-})();
-</script>
-<script>
-/* v1.9.0 — resultado do checklist de Equipamentos Individuais no card:
-   correção pendente (até quarta 14:00), prazo perdido ou aprovado. Só leitura. */
-(function(){
-  var el = document.getElementById('eiAviso'); if(!el) return;
-  var s = null; try{ s = JSON.parse(localStorage.getItem('ew_sessao') || 'null'); }catch(_){}
-  if(!s || !s.token) return;
-  var URL_RDO = 'https://script.google.com/macros/s/AKfycbxoOpV339g76UpYa7sO28C6lS99TAz7po2c0dNAk0i1X1HgsyKC_KXIuuBAS7qbBzLG/exec';
-  function q(iso){ var d = new Date(iso); return ['dom','seg','ter','qua','qui','sex','sáb'][d.getDay()] + ' ' + d.toLocaleDateString('pt-BR').slice(0,5) + ' ' + d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}); }
-  fetch(URL_RDO, { method:'POST', body: JSON.stringify({ acao:'checklistEI', etapa:'status', token: s.token }) })
-    .then(function(r){ return r.json(); })
-    .then(function(r){
-      if(!r || !r.ok || !r.envio || !r.decisao) return;
-      var d = r.decisao, agora = new Date(), prazo = new Date(r.prazoCorrecao), t = '', c = '';
-      if(d.status === 'APROVADO'){ if(agora - prazo < 3 * 864e5){ t = '✓ ' + r.envio.sem + ' aprovado pelo Almoxarifado'; c = 'ok'; } }
-      else if(r.reenvio){ t = 'Correção enviada: aguardando o Almoxarifado'; c = ''; }
-      else if(d.prazoPerdido || agora > prazo){ if(agora - prazo < 7 * 864e5){ t = '✗ Prazo perdido: sem bônus na ' + r.envio.sem; c = 'nok'; } }
-      else { t = '⚠ Reprovado: corrija as fotos até ' + q(r.prazoCorrecao); c = 'nok'; }
-      if(!t) return;
-      el.textContent = t; el.className = 'opt-desc ei-aviso ' + c; el.hidden = false;
-    })
-    .catch(function(){ /* sem internet: o card fica como está */ });
 })();
 </script>
 <script>

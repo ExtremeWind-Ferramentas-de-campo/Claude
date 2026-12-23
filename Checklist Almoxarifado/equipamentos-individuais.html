@@ -319,7 +319,7 @@ async function receberFoto(id, file, galeria){
 /* ---------- resultado da avaliação e correção (v1.9.0) ----------
    O Almoxarifado avalia no Portal até terça 14:00. Reprovado: o técnico
    reenvia só as fotos recusadas até quarta 14:00 (mesmas travas: foto de hoje,
-   sem tremido, carimbo). Depois disso perde o prazo de envio e o bônus. */
+   sem tremido, carimbo). Depois disso o prazo de correção se encerra. */
 let ST = null;                 /* resposta de checklistEI/etapa status */
 const REE = {};                /* arquivo recusado -> foto nova {url, hash, info, aviso} | {erro} */
 let REENVIANDO = false, ERRO_REE = '';
@@ -357,15 +357,15 @@ function painelPend(){
   if(sit === 'aguarda' || sit === 'aguarda-atrasado')
     return '<section class="panel pendp info"><b>' + cab + '</b><div>O Almoxarifado confere as fotos até ' + esc(quando(ST.prazoAvaliacao)) + '. Se alguma for recusada, você terá até quarta 14:00 para corrigir.</div></section>';
   if(sit === 'aprovado')
-    return '<section class="panel pendp ok"><b>✓ ' + cab + ': aprovado pelo Almoxarifado.</b><div>Bônus da semana mantido.</div></section>';
+    return '<section class="panel pendp ok"><b>✓ ' + cab + ': aprovado pelo Almoxarifado.</b><div>Checklist da semana concluído.</div></section>';
   if(sit === 'reenviado')
     return '<section class="panel pendp info"><b>' + cab + ': correção enviada em ' + esc(dataBR(new Date(ST.reenvio.em))) + ' ' + esc(hora(new Date(ST.reenvio.em))) + '.</b><div>Enviada dentro do prazo. O Almoxarifado vai conferir as fotos novas.</div></section>';
   if(sit === 'perdeu')
-    return '<section class="panel pendp nok"><b>Você perdeu o prazo de envio e o bônus desta semana (' + esc(e.sem) + ').</b><div>O Almoxarifado recusou foto(s) e a correção não chegou até ' + esc(quando(ST.prazoCorrecao)) + '. Motivo: ' + esc(d.motivo) + '</div></section>';
+    return '<section class="panel pendp nok"><b>Prazo de correção encerrado (' + esc(e.sem) + ').</b><div>O Almoxarifado recusou foto(s) e a correção não chegou até ' + esc(quando(ST.prazoCorrecao)) + '. Motivo: ' + esc(d.motivo) + '</div></section>';
   /* corrigir */
   const rec = recusadas(), prontas = rec.filter(f => REE[f.arquivo] && REE[f.arquivo].url).length;
   let h = '<section class="panel pendp nok"><b>⚠ ' + cab + ': reprovado pelo Almoxarifado.</b>'
-    + '<div>Reenvie só as fotos abaixo até <b>' + esc(quando(ST.prazoCorrecao)) + '</b> (' + falta(ST.prazoCorrecao) + '). Depois disso você perde o prazo de envio e o bônus da semana.</div>';
+    + '<div>Reenvie só as fotos abaixo até <b>' + esc(quando(ST.prazoCorrecao)) + '</b> (' + falta(ST.prazoCorrecao) + '). Depois disso o prazo de correção se encerra.</div>';
   rec.forEach(f => {
     const n = REE[f.arquivo];
     h += '<div class="foto-blk"><div class="foto-tit">' + esc(tituloArq(f.arquivo)) + '</div>'

@@ -18,7 +18,7 @@
  * PRAZOS
  *   veiculo   — Checklist de veículos (Frotas) ....... terça
  *   materiais — Checklist de materiais (Almoxarifado)  segunda
- *   cordas, epi, ferramentas, loto — Almoxarifado ..... segunda
+ *   cordas, ferramentas, loto — Almoxarifado ..... segunda
  *
  * O "feito" mora no localStorage, com a data da sexta do ciclo. É por isso
  * que ele se apaga sozinho: na sexta seguinte a data guardada deixa de bater
@@ -79,7 +79,8 @@
     veiculo:    { rotulo: 'Checklist de veículos',        limite: 2, nome: 'terça',   auto: 'app' },
     materiais:  { rotulo: 'Checklist de materiais',       limite: 1, nome: 'segunda', auto: 'app' },
     cordas:     { rotulo: 'Acesso por Cordas',            limite: 1, nome: 'segunda', auto: 'manual' },
-    epi:        { rotulo: 'Equipamentos Individuais',     limite: 1, nome: 'segunda', auto: 'manual' },
+    /* epi (Equipamentos Individuais) saiu em 23/12/2026 (v1.14.0): o checklist mora na aba
+       Checklist de Meus Equipamentos, que já mostra a situação da semana. */
     ferramentas:{ rotulo: 'Ferramentas Gerais',           limite: 1, nome: 'segunda', auto: 'manual' },
     loto:       { rotulo: 'Kit LOTO',                     limite: 1, nome: 'segunda', auto: 'manual' }
   };
@@ -88,7 +89,7 @@
      escrever a lista inteira no HTML e esquecer de atualizar quando entrar um
      checklist novo — aqui é o único lugar. */
   var GRUPOS = {
-    almoxarifado: ['materiais', 'cordas', 'epi', 'ferramentas', 'loto'],
+    almoxarifado: ['materiais', 'cordas', 'ferramentas', 'loto'],
     frotas:       ['veiculo']
   };
   function expandir(ids) {
