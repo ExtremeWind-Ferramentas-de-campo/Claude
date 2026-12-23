@@ -623,34 +623,34 @@ var VC_ADMIN_MAX_PLACAS = 30;
 function vcDentroDoHorario_(hora) { return hora >= VC_HORA_INICIO && hora < VC_HORA_LIMITE; }
 
 /* ---------- quem é administrativo (cargo na mini master) ---------- */
+/* 23/12/2026 (regra do usuário): administrativo = COLUNA C da mini master ("RESUMO CHICO VENTANIA") com ADMINISTRATIVO
+   (inclui "ADMINISTRATIVO/ ENG") ou DIRETORIA. Propriedade opcional MASTER_COL_ADMIN: letra ou texto do cabeçalho, se a coluna mudar de lugar. */
 function vcMapaCargos_() {
   var cache = null;
   try { cache = CacheService.getScriptCache(); } catch (e) { /* sem cache */ }
-  if (cache) { var hit = cache.get('VC_CARGOS_V1'); if (hit) { try { return JSON.parse(hit); } catch (e2) { /* relê */ } } }
+  if (cache) { var hit = cache.get('VC_ADMCOL_V2'); if (hit) { try { return JSON.parse(hit); } catch (e2) { /* relê */ } } }
   var props = PropertiesService.getScriptProperties();
   var ss = SpreadsheetApp.openById(props.getProperty('MASTER_SHEET_ID'));
   var sh = ss.getSheetByName((props.getProperty('MASTER_ABA') || MM_ABA_PADRAO).trim()) || ss.getSheets()[0];
   var v = sh.getDataRange().getValues();
   var map = acharColunas(v, props.getProperty('MASTER_COL_NOME') || MM_COL_NOME_PADRAO, props.getProperty('MASTER_COL_MAT') || MM_COL_MAT_PADRAO);
-  var iCargo = -1, cab = v[map.linhaCab] || [];
-  cab.forEach(function (c, i) { if (iCargo < 0 && /^(cargo|funcao)\b/.test(chaveNome(c))) iCargo = i; });
-  var reserva = props.getProperty('MASTER_COL_CARGO');
-  if (iCargo < 0 && reserva) iCargo = colMiniMaster(v, map.linhaCab, function () { return false; }, reserva);
+  var iCol = 2;   /* coluna C */
+  var reserva = props.getProperty('MASTER_COL_ADMIN');
+  if (reserva) { var j = colMiniMaster(v, map.linhaCab, function () { return false; }, reserva); if (j >= 0) iCol = j; }
   var out = {};
-  if (iCargo >= 0) {
-    for (var r = map.linhaCab + 1; r < v.length; r++) {
-      var m = normMat(limpar(v[r][map.mat]));
-      if (m) out[m] = limpar(v[r][iCargo]);
-    }
+  for (var r = map.linhaCab + 1; r < v.length; r++) {
+    var m = normMat(limpar(v[r][map.mat]));
+    if (m) out[m] = limpar(v[r][iCol]);
   }
-  if (cache) { try { cache.put('VC_CARGOS_V1', JSON.stringify(out), 600); } catch (e3) { /* grande demais: segue sem cache */ } }
+  if (cache) { try { cache.put('VC_ADMCOL_V2', JSON.stringify(out), 600); } catch (e3) { /* grande demais: segue sem cache */ } }
   return out;
 }
-/** Cargo ADMINISTRATIVO (ex.: "Assistente Administrativo", "Administrativo")? */
+/** Coluna C = ADMINISTRATIVO, ADMINISTRATIVO/ ENG ou DIRETORIA? */
 function vcEhAdmin_(mat) {
   var c = '';
   try { c = vcMapaCargos_()[normMat(mat)] || ''; } catch (e) { return false; }
-  return chaveNome(c).indexOf('administrativ') >= 0;
+  c = chaveNome(c);
+  return c.indexOf('administrativ') >= 0 || c.indexOf('diretoria') >= 0;
 }
 function vcSessaoAdmin_(dados) {
   var s = vcSessao_(dados);
@@ -853,21 +853,21 @@ function vcMarcarLiberadoPelaAdm_(protocolo, nome, agora) {
   } catch (e) { /* o comando já foi executado; só não conseguiu marcar o pedido */ }
 }
 
-/** Conferência (rodar à mão, só leitura): cabeçalho da mini master, coluna de cargo e quem será reconhecido como administrativo. */
+/** Conferência (rodar à mão, só leitura): o que há na coluna C da mini master e quem será reconhecido como administrativo. */
 function testarAdminFrota() {
   var props = PropertiesService.getScriptProperties();
   var ss = SpreadsheetApp.openById(props.getProperty('MASTER_SHEET_ID'));
   var sh = ss.getSheetByName((props.getProperty('MASTER_ABA') || MM_ABA_PADRAO).trim()) || ss.getSheets()[0];
   var v = sh.getDataRange().getValues();
   var map = acharColunas(v, props.getProperty('MASTER_COL_NOME') || MM_COL_NOME_PADRAO, props.getProperty('MASTER_COL_MAT') || MM_COL_MAT_PADRAO);
-  Logger.log('CABEÇALHO (linha ' + map.linhaCab + '): ' + (v[map.linhaCab] || []).map(function (c, i) { return i + '=' + limpar(c); }).join(' ; '));
-  try { CacheService.getScriptCache().remove('VC_CARGOS_V1'); } catch (e) { /* sem cache */ }
+  Logger.log('COLUNA USADA - cabecalho: ' + limpar((v[map.linhaCab] || [])[2]));
+  try { CacheService.getScriptCache().remove('VC_ADMCOL_V2'); } catch (e) { /* sem cache */ }
   var mapa = vcMapaCargos_(), cont = {}, admins = [];
   Object.keys(mapa).forEach(function (m) { var c = mapa[m] || '(vazio)'; cont[c] = (cont[c] || 0) + 1; });
-  Logger.log('CARGOS ENCONTRADOS (' + Object.keys(mapa).length + ' pessoas): ' + JSON.stringify(cont));
-  lerMiniMasterCompleto().forEach(function (t) { if (vcEhAdmin_(t.mat)) admins.push(t.nome + ' (mat. ' + t.mat + ', ' + mapa[normMat(t.mat)] + ')'); });
-  Logger.log('ADMINISTRATIVOS RECONHECIDOS (' + admins.length + '): ' + admins.join(' | '));
-  Logger.log('Se a lista estiver vazia, confira o cabeçalho acima e defina a propriedade MASTER_COL_CARGO (letra da coluna ou texto do cabeçalho).');
+  Object.keys(cont).forEach(function (c) { Logger.log('C: ' + c + ' (' + cont[c] + ')'); });
+  lerMiniMasterCompleto().forEach(function (t) { if (vcEhAdmin_(t.mat)) admins.push(t.nome.split(' ').slice(0, 2).join(' ') + ' [' + (mapa[normMat(t.mat)] || '') + ']'); });
+  Logger.log('RECONHECIDOS COMO ADMINISTRATIVO (' + admins.length + ')');
+  for (var i = 0; i < admins.length; i += 4) Logger.log('  ' + admins.slice(i, i + 4).join(' | '));
 }
 
 /* ---------- técnico: carros de QUALQUER projeto ativo ---------- */
