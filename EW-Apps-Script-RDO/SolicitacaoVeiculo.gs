@@ -383,7 +383,7 @@ function veiculoOpcoes(dados) {
   base.desafio = ts + '.' + assinar('vc|' + s.mat + '|' + ts);
   base.projeto = { cliente: proj.cliente, equipe: proj.parque, supervisor: proj.supervisor };
   base.veiculos = veiculos;
-  if (!veiculos.length) base.aviso = 'Não há veículo cadastrado em nenhum projeto ativo. Avise o setor de frota.';
+  if (!veiculos.length) base.aviso = 'Não há veículo cadastrado para o seu parque (' + proj.parque + '). Avise o setor de frota.';
   base.minhas = vcMinhas_(s.mat);
   return base;
 }
@@ -439,7 +439,7 @@ function veiculoSolicitar(d) {
   try { veiculos = vcVeiculosParaTecnico_(proj); } catch (e) { return falha(String(e && e.message || e)); }
   var veic = null;
   veiculos.forEach(function (v) { if (v.placa === placa) veic = v; });
-  if (!veic) return falha('Esse veículo não está cadastrado em nenhum projeto ativo.');
+  if (!veic) return falha('Esse veículo não pertence ao parque do seu projeto (' + proj.parque + ').');
 
   var lock = LockService.getScriptLock();
   try { lock.waitLock(20000); } catch (e) { return falha('Servidor ocupado. Tente de novo em instantes.'); }
@@ -942,12 +942,9 @@ function vcVeiculosDeProjetosAtivos_() {
   });
   return out;
 }
-/** O que o técnico vê: primeiro os carros do projeto dele (meu: true), depois os de outros projetos ativos. */
+/** O que o técnico vê e pode pedir: SÓ os carros do projeto dele (regra do usuário, 23/12/2026): parque + condutor da equipe no RDO +
+ *  VEICULO_VINCULOS, sempre de um projeto em andamento (projetoDaMatricula só devolve projeto ativo). Carro de outro projeto é recusado.
+ *  vcVeiculosDeProjetosAtivos_ continua no arquivo, sem uso na tela do técnico, caso a regra mude. */
 function vcVeiculosParaTecnico_(proj) {
-  var meus = vcVeiculosDoProjeto_(proj).map(function (v) { return { placa: v.placa, frota: v.frota, condutor: v.condutor, projeto: proj.parque, meu: true }; });
-  var vistos = {};
-  meus.forEach(function (v) { vistos[v.placa] = 1; });
-  var outros = vcVeiculosDeProjetosAtivos_().filter(function (v) { return !vistos[v.placa]; })
-    .map(function (v) { return { placa: v.placa, frota: v.frota, condutor: '', projeto: v.projeto, meu: false }; });
-  return meus.concat(outros);
+  return vcVeiculosDoProjeto_(proj).map(function (v) { return { placa: v.placa, frota: v.frota, condutor: v.condutor, projeto: proj.parque, meu: true }; });
 }
