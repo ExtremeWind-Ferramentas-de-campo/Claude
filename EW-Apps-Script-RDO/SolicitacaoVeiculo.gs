@@ -652,16 +652,47 @@ function vcEhAdmin_(mat) {
   c = chaveNome(c);
   return c.indexOf('administrativ') >= 0 || c.indexOf('diretoria') >= 0;
 }
+/* 23/12/2026: o Controle de veículos fica no PORTAL ADMINISTRATIVO (repositório administrativo, módulo Frota). A pessoa entra lá com o
+   login do portal; aqui o token é conferido no Apps Script do portal (ação "sessao") e depois vale a regra da coluna C (vcEhAdmin_). */
+var VC_PORTAL_API = 'https://script.google.com/macros/s/AKfycbyIT6qWi8CXQog8eQ6EHg65_CDVc1JPevbCGUj9wziNuhHDhyWXmOXvk-9shPrNwuxe/exec';
+function vcHashToken_(t) {
+  var b = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(t));
+  return b.map(function (x) { return ('0' + (x & 0xff).toString(16)).slice(-2); }).join('');
+}
+/** Token do portal -> { ok, mat, nome, perfil }. Resposta do portal fica 5 min no cache (não consulta o portal a cada clique). */
+function vcSessaoPortal_(token) {
+  token = String(token || '').trim();
+  if (!token || token.length > 500) return { ok: false, sessao: false, erro: 'Sessão inválida. Entre de novo no portal.' };
+  var cache = null, chave = 'VC_PORTAL_S_' + vcHashToken_(token);
+  try { cache = CacheService.getScriptCache(); } catch (e) { /* sem cache */ }
+  if (cache) {
+    var hit = cache.get(chave);
+    if (hit) { try { var j = JSON.parse(hit); return { ok: true, mat: j.mat, nome: j.nome, perfil: j.perfil }; } catch (e2) { /* refaz */ } }
+  }
+  var r;
+  try {
+    r = JSON.parse(UrlFetchApp.fetch(VC_PORTAL_API, {
+      method: 'post', contentType: 'text/plain;charset=utf-8', payload: JSON.stringify({ acao: 'sessao', token: token }),
+      followRedirects: true, muteHttpExceptions: true
+    }).getContentText());
+  } catch (e3) { return { ok: false, erro: 'Não consegui confirmar a sessão do portal agora. Tente de novo.' }; }
+  var u = r && r.ok === true && r.usuario;
+  var mat = u ? normMat(u.matricula) : '';
+  if (!mat) return { ok: false, sessao: false, erro: 'Sessão do portal inválida ou expirada. Entre de novo no portal.' };
+  var s = { mat: mat, nome: String(u.nome || ''), perfil: String(u.perfil || '') };
+  if (cache) { try { cache.put(chave, JSON.stringify(s), 300); } catch (e4) { /* segue sem cache */ } }
+  return { ok: true, mat: s.mat, nome: s.nome, perfil: s.perfil };
+}
 function vcSessaoAdmin_(dados) {
-  var s = vcSessao_(dados);
+  var s = vcSessaoPortal_(dados && dados.token);
   if (!s.ok) return s;
   if (!vcLiberado_()) return { ok: false, bloqueado: true, erro: 'A Solicitação de Veículo ainda não foi liberada.' };
-  if (!vcEhAdmin_(s.mat)) return { ok: false, admin: false, erro: 'Acesso restrito ao pessoal administrativo.' };
+  if (!vcEhAdmin_(s.mat)) return { ok: false, admin: false, erro: 'Acesso restrito ao pessoal administrativo (ADMINISTRATIVO ou DIRETORIA na Mini Master).' };
   return s;
 }
-/** O menu pergunta isto para mostrar (ou não) o card do Controle de Frota. */
+/** O módulo Frota do portal pergunta isto para mostrar (ou não) a opção "Controle de veículos". */
 function veiculoAdminStatus(d) {
-  var s = vcSessao_(d);
+  var s = vcSessaoPortal_(d && d.token);
   if (!s.ok) return s;
   return { ok: true, admin: vcLiberado_() && vcEhAdmin_(s.mat) };
 }
