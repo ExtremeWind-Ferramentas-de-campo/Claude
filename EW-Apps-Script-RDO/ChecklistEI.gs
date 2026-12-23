@@ -36,26 +36,32 @@ function checklistEI(dados) {
      recusada (assim o Código.gs não precisa de linha nova). */
   if (dados.etapa === 'status') return eiStatus(s);
   if (dados.etapa === 'reenvio') return eiReenvio(s, dados);
-  if (dados.etapa === 'itens') return eiItensDoProjeto_(dados, s);
+  if (dados.etapa === 'itens') return eiItensDoTecnico_(dados, s);
   var d = dados.envio || {};
   var sem = String(d.sem || '');
   if (!/^W\d{1,2}$/.test(sem)) return { ok: false, erro: 'Semana inválida.' };
-  /* v1.13.0: só os equipamentos no nome do técnico: no parque do projeto atual dele (aba
-     SUPERVISORES) ou, sem projeto, todos os que estão no nome dele. O local vem do servidor. */
-  var lista = eiItensDoProjeto_(dados, s);
+  /* v1.15.0: todos os equipamentos no nome do técnico, em qualquer parque. O local do envio
+     é o do projeto atual dele (aba SUPERVISORES) e vem do servidor. */
+  var lista = eiItensDoTecnico_(dados, s);
   if (!lista.ok) return lista;
   if (!lista.itens.length) return { ok: false, erro: 'Nenhum equipamento no seu nome para conferir.' };
   var permitidos = {};
-  lista.itens.forEach(function (x) { permitidos[x.chave] = 1; });
+  lista.itens.forEach(function (x) { permitidos[x.chave] = x; });
   var enviados = d.itens || [];
   if (!enviados.length) return { ok: false, erro: 'Nenhum equipamento no envio.' };
   for (var ix = 0; ix < enviados.length; ix++) {
-    if (!permitidos[String(enviados[ix])]) return { ok: false, erro: 'Um dos equipamentos não está mais no seu nome' + (lista.projeto ? ' no projeto ' + lista.projeto.parque : '') + '. Recarregue a tela.' };
+    if (!permitidos[String(enviados[ix])]) return { ok: false, erro: 'Um dos equipamentos não está mais no seu nome. Recarregue a tela.' };
+  }
+  /* itens que ficaram no parque anterior: vão sem foto, só com a observação */
+  var ficou = (d.ficou || []).map(String);
+  for (var iy = 0; iy < ficou.length; iy++) {
+    if (enviados.indexOf(ficou[iy]) === -1 || !permitidos[ficou[iy]].outroParque)
+      return { ok: false, erro: 'Só item registrado em outro parque pode ser marcado como "Ficou no outro parque". Recarregue a tela.' };
   }
   /* parque do projeto; sem projeto, os locais dos itens (ex.: ESCRITÓRIO) */
   d.local = lista.projeto ? lista.projeto.parque : lista.locais.join(' / ');
   var fotos = d.fotos || [];
-  if (!fotos.length || fotos.length > EI_MAX_FOTOS) return { ok: false, erro: 'Quantidade de fotos inválida.' };
+  if ((!fotos.length && ficou.length < enviados.length) || fotos.length > EI_MAX_FOTOS) return { ok: false, erro: 'Quantidade de fotos inválida.' };
 
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) return { ok: false, retentar: true, erro: 'Servidor ocupado. Tente de novo em 1 minuto.' };
@@ -88,10 +94,13 @@ function checklistEI(dados) {
       parque: String(d.local).trim(),
       equipamentoNC: String(d.equipamentoNC || '-'),
       checklist: String(d.checklist || ''),
-      fotoInserida: 'SIM', qtdFotos: arquivos.length,
+      fotoInserida: arquivos.length ? 'SIM' : 'NÃO', qtdFotos: arquivos.length,
       observacoes: String(d.observacoes || '-'),
       foraDoNome: d.foraDoNome || [],
       itens: enviados,
+      /* item registrado em parque diferente do que o técnico está */
+      ficouOutroParque: ficou.length,
+      comigoOutroParque: enviados.filter(function (c) { return permitidos[c].outroParque && ficou.indexOf(String(c)) === -1; }).length,
       status: '', motivo: '',
       pasta: pastaEnvio,
       respostas: d.respostas || {}
@@ -362,10 +371,11 @@ function testarChecklistEI() {
   return base;
 }
 
-/* ---------- v1.13.0 (23/12/2026): equipamentos do técnico no projeto atual ----------
-   O checklist lista EXCLUSIVAMENTE os equipamentos no nome do técnico (backup do
-   app Movimentação de Equipamentos, o mesmo de "Meus Equipamentos") cuja
-   localização é o parque do projeto ativo dele (aba SUPERVISORES, projetoDaMatricula).
+/* ---------- v1.15.0 (23/12/2026): o checklist segue o técnico ----------
+   Lista EXCLUSIVAMENTE os equipamentos no nome do técnico (backup do app
+   Movimentação de Equipamentos, o mesmo de "Meus Equipamentos"), em qualquer parque.
+   outroParque = registrado fora do parque do projeto ativo dele (aba SUPERVISORES,
+   projetoDaMatricula): o técnico responde se o item está com ele ou ficou lá.
    A localização vem como "112 - CAJUÍNA 1": o número da frente sai antes de comparar. */
 function eiChaveParque_(s) {
   var t = String(s == null ? '' : s).replace(/\uFFFD/g, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
@@ -384,28 +394,26 @@ function eiLocalBate_(local, parque) {
 function eiChaveItem_(x) {
   return String(x.id || x.descricao || '') + '|' + String(x.localizacao || '');
 }
-function eiItensDoProjeto_(dados, s) {
+function eiItensDoTecnico_(dados, s) {
   var r = meusEquipamentos(dados);
   if (!r || !r.ok) return r || { ok: false, erro: 'Não foi possível ler seus equipamentos agora.' };
   var proj = null;
   try { proj = projetoDaMatricula(s.mat); } catch (e) { proj = null; }
-  var todos = r.itens || [], fora = {};
-  var itens = [];
-  todos.forEach(function (x) {
+  var daqui = [], deFora = [];
+  (r.itens || []).forEach(function (x) {
     var loc = String(x.localizacao || '').trim();
-    /* em projeto: só o que está no parque do projeto; sem projeto (escritório etc.): tudo o que está no nome dele */
-    if (!proj || eiLocalBate_(loc, proj.parque)) {
-      itens.push({ chave: eiChaveItem_(x), id: String(x.id || ''), descricao: String(x.descricao || ''),
-                   qtd: x.qtd || 1, local: loc, saida: x.dataSaida || '' });
-    } else if (loc) fora[loc] = (fora[loc] || 0) + 1;
+    var outro = !!(proj && loc && !eiLocalBate_(loc, proj.parque));
+    (outro ? deFora : daqui).push({ chave: eiChaveItem_(x), id: String(x.id || ''), descricao: String(x.descricao || ''),
+                                    qtd: x.qtd || 1, local: loc, saida: x.dataSaida || '', outroParque: outro });
   });
+  deFora.sort(function (a, b) { return a.local.localeCompare(b.local); });
+  var itens = daqui.concat(deFora);
   return {
     ok: true,
     projeto: proj ? { parque: proj.parque, cliente: proj.cliente, supervisor: proj.supervisor } : null,
     itens: itens,
     locais: itens.map(function (x) { return x.local || 'SEM LOCAL'; }).filter(function (l, i, a) { return a.indexOf(l) === i; }),
-    /* só para explicar ao técnico por que algo não aparece */
-    outrosLocais: Object.keys(fora).map(function (l) { return { local: l, qtd: fora[l] }; }),
+
     atualizadoEm: r.atualizadoEm || ''
   };
 }

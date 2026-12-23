@@ -2,6 +2,14 @@
 
 ## Histórico de versões
 
+### v1.15.0 — 23/12/2026 — O checklist de Equipamentos Individuais segue o técnico, não o parque
+
+- A lista traz **todos** os itens no nome do técnico, em qualquer parque, separados por local (primeiro os do parque em que ele está). O campo "Projeto em que você está" continua no topo. Antes, quem mudava de parque sem transferência registrada ficava sem checklist.
+- Item registrado em outro parque: o técnico responde **Está comigo** (perguntas e foto normais) ou **Ficou no outro parque** (sem foto, observação obrigatória).
+- `ChecklistEI.gs`: a etapa `itens` marca `outroParque`; o envio grava `ficouOutroParque` e `comigoOutroParque`, aceita envio sem foto só quando todos os itens ficaram no outro parque e recusa "Ficou" em item do parque atual.
+- A resposta traz o número das fotos do item, para o Portal ligar cada foto ao item certo. O mesmo ID em dois parques não se sobrepõe mais no envio.
+- Precisa do Portal v1.33.0 (publicar o Portal antes).
+
 ### v1.14.0 — 23/12/2026 — Equipamentos Individuais sai do painel de checklists; sem menção a bônus
 
 - O card **Equipamentos Individuais** saiu do painel Almoxarifado — Segurança (com o aviso de situação que ele mostrava). O checklist fica só na aba **Checklist** de Meus Equipamentos.

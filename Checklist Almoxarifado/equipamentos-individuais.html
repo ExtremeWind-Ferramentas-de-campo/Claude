@@ -81,7 +81,11 @@
   .msg{font-size:13px;margin-top:8px;border-radius:10px;padding:8px 10px;line-height:1.4}
   .pendp{border-left:5px solid #2f6fb0}.pendp.nok{border-left-color:#c0392b;background:#fff4f2}.pendp.ok{border-left-color:#1d7a4b;background:#effaf3}.pendp > div{font-size:13.5px;margin-top:4px;line-height:1.45}
   .msg.erro{background:#fbe5e2;color:var(--erro)}.msg.aviso{background:#fff1dc;color:#7a4306}.msg.info{background:#e8f1fb;color:#174a7c}
-  .naoTenho{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+  .chip.fora{background:#fff1dc;color:#7a4306}
+  .eq.fora{border-left-color:#d98a1f}
+  .grupo{background:#0e2033;color:#fff;font-weight:800;font-size:14px;margin-top:18px;border-radius:10px;padding:9px 12px}
+  .onde{background:#fff8ec;border:1px solid #f0d9b0;border-radius:10px;padding:10px;margin-top:10px;font-size:13.5px}
+  .onde .seg{margin-top:8px}.onde .seg button{flex:1;min-height:44px}
   .fim{position:sticky;bottom:0;background:rgba(255,255,255,.97);border-top:1px solid var(--line);padding:10px 12px;margin:12px -12px 0}
   .pend{font-size:13px;color:var(--erro);margin-bottom:8px}
   .prog{display:flex;justify-content:space-between;font-weight:700;font-size:14px}
@@ -172,8 +176,9 @@ const GEN = { k:'item', op:CNA, campos:[], perg:[['O item está em bom estado e 
 
 /* ---------- estado ---------- */
 const KEY = 'ew_ei_' + SS.mat, KEY_ANT = 'ew_ei_ant_' + SS.mat;
-/* v1.13.0: ITENS = um cartão por item no nome do técnico (ação checklistEI/etapa
-   itens): os do parque do projeto atual dele ou, sem projeto, todos os que ele tem. */
+/* v1.15.0: ITENS = um cartão por item no nome do técnico (ação checklistEI/etapa
+   itens), em qualquer parque. item.outroParque = registrado fora do parque em que ele
+   está: ele responde se o item está com ele ou ficou lá (S.eq[k].onde). */
 let S = null, ITENS = [], CONSULTA = 'carregando';   /* 'carregando' | 'ok' | 'erro' */
 const FOTO = {};    /* 'k|f' -> {url, hash, info, aviso} */
 const VER = {};     /* 'k|f' -> blob: para exibir */
@@ -199,7 +204,7 @@ function ver(id){
 }
 function soltar(id){ if(VER[id]){ URL.revokeObjectURL(VER[id]); delete VER[id]; } }
 
-/* ---------- equipamentos do técnico no projeto atual (só leitura) ---------- */
+/* ---------- equipamentos no nome do técnico (só leitura) ---------- */
 /* Limite de fotos do servidor: 60 no Apps Script novo; 20 no que ainda está no ar (v64). */
 let LIMITE_FOTOS = 60;
 async function consultar(){
@@ -216,16 +221,20 @@ async function itensSemFiltro(){
   LIMITE_FOTOS = 20;
   const itens = (r.itens || []).map(x => ({ chave: (x.id || x.descricao) + '|' + x.localizacao, id: x.id, descricao: x.descricao, qtd: x.qtd, local: x.localizacao }));
   const locais = [...new Set(itens.map(x => String(x.local || '').trim()).filter(Boolean))];
-  return { ok: true, projeto: null, itens, locais, outrosLocais: [], semFiltro: true };
+  return { ok: true, projeto: null, itens, locais, semFiltro: true };
 }
 function semAcento(s){ return String(s || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
-/* lista = { projeto:{parque,cliente,supervisor}|null, itens:[{chave,id,descricao,qtd,local}], outrosLocais } */
+/* lista = { projeto:{parque,cliente,supervisor}|null, itens:[{chave,id,descricao,qtd,local,outroParque}] } */
 function montarItens(lista){
   ITENS = [];
+  const usados = {};   /* o mesmo ID pode estar em dois parques: o nome no envio não pode repetir */
   ((lista && lista.itens) || []).forEach((x, i) => {
     const t = EQ.find(e => e.acha.test(semAcento(x.descricao))) || Object.assign({}, GEN, { nome: String(x.descricao || 'Item').trim() });
     const k = t.k + '_' + (String(x.id || '').replace(/[^A-Za-z0-9]/g, '') || 'd') + '_' + i;
-    const ref = (x.id ? 'ID ' + x.id : x.descricao);
+    let ref = (x.id ? 'ID ' + x.id : x.descricao);
+    if(usados[t.nome + ref] && x.local) ref += ', ' + x.local;
+    while(usados[t.nome + ref]) ref += ' +';
+    usados[t.nome + ref] = 1;
     ITENS.push(Object.assign({}, t, { k, tipo: t.k, item: x, ref,
       fotos: t.fotos.map(f => [f[0], f[1] + ' (' + ref + ')']) }));
   });
@@ -416,8 +425,14 @@ async function reenviar(){
 }
 
 /* ---------- regras ---------- */
+const ficou = e => !!e.item.outroParque && E(e.k).onde === 'ficou';
+const nomeIt = e => e.nome + ' (' + e.ref + ')';
+/* fotos que vão no envio: item que ficou no outro parque não manda foto */
+const idsFotos = e => ficou(e) ? [] : e.fotos.map(f => e.k + '|' + f[0]).filter(id => FOTO[id]);
 function situacao(e){
   const s = E(e.k);
+  if(e.item.outroParque && !s.onde) return { falta: 'diga se está com você ou ficou em ' + e.item.local };
+  if(ficou(e)) return s.obs.trim() ? { ok: true, nc: [], ficou: true } : { falta: 'escreva onde o item ficou' };
   for(const c of e.campos){ if(!(s.c[c[0]] || '').trim()) return { falta: 'preencha ' + c[1].toLowerCase() }; }
   let nc = [];
   for(let i = 0; i < e.perg.length; i++){
@@ -447,11 +462,19 @@ function blocoFoto(e, f, trav){
 }
 function cardEq(e){
   const s = E(e.k), sit = situacao(e), trav = !!S.fim, dis = trav ? ' disabled' : '', x = e.item;
-  const cls = sit.ok ? (sit.nc.length ? 'nc' : 'ok') : '';
-  const chip = sit.ok ? (sit.nc.length ? '<span class="chip nc">Não conforme</span>' : '<span class="chip ok">Conforme</span>') : '<span class="chip">Pendente</span>';
+  const cls = sit.ok ? (sit.ficou ? 'fora' : sit.nc.length ? 'nc' : 'ok') : '';
+  const chip = sit.ficou ? '<span class="chip fora">Ficou no outro parque</span>' : sit.ok ? (sit.nc.length ? '<span class="chip nc">Não conforme</span>' : '<span class="chip ok">Conforme</span>') : '<span class="chip">Pendente</span>';
   let h = '<div class="eq ' + cls + '"><div class="eq-topo"><div><div class="eq-nome">' + esc(e.nome) + '</div>'
     + '<div class="eq-meta">No seu nome: ' + esc(x.descricao) + (x.id ? ' · ID ' + esc(x.id) : '') + (x.qtd > 1 ? ' · qtd ' + esc(x.qtd) : '') + '</div>'
     + '</div>' + (trav ? cadeado : '') + chip + '</div>';
+  if(x.outroParque){
+    const bt = (v, txt) => '<button type="button" data-onde="' + e.k + '" data-v="' + v + '" class="' + (s.onde === v ? 'on' : '') + '"' + dis + '>' + txt + '</button>';
+    h += '<div class="onde"><b>Registrado em ' + esc(x.local) + '.</b> Você está em ' + esc(S.local) + '. Onde está este item?'
+      + '<div class="seg">' + bt('comigo', 'Está comigo') + bt('ficou', 'Ficou no outro parque') + '</div></div>';
+    if(!s.onde) return h + '</div>';
+    if(ficou(e)) return h + '<div class="campo"><span class="lbl">Onde ficou? (obrigatório)</span><textarea data-obs="' + e.k + '" placeholder="Ex.: no contêiner da equipe"' + dis + '>' + esc(s.obs) + '</textarea></div>'
+      + '<div class="eq-meta">Não precisa de foto. O Almoxarifado vê esta resposta na validação e pode pedir uma foto.</div></div>';
+  }
   if(e.campos.length){
     h += '<div class="grid2 campo">';
     e.campos.forEach(c => {
@@ -477,8 +500,13 @@ function cardEq(e){
 }
 function linhaRelatorio(){
   const ncs = ITENS.filter(e => { const s = situacao(e); return s.ok && s.nc.length; });
-  const fotos = Object.keys(FOTO).length, nomeIt = e => e.nome + ' (' + e.ref + ')';
-  const obs = [S.obs.trim()].concat(ITENS.map(e => E(e.k).obs.trim() ? nomeIt(e) + ': ' + E(e.k).obs.trim() : '')).filter(Boolean).join(' | ') || '-';
+  const fotos = ITENS.reduce((n, e) => n + idsFotos(e).length, 0);
+  const obs = [S.obs.trim()].concat(ITENS.map(e => {
+    const o = E(e.k).obs.trim(), reg = 'registrado em ' + e.item.local;
+    const partes = ficou(e) ? ['ficou no outro parque, ' + reg, o] : e.item.outroParque ? ['com o técnico, ' + reg, o] : [o];
+    const txt = partes.filter(Boolean).join(' - ');
+    return txt ? nomeIt(e) + ': ' + txt : '';
+  })).filter(Boolean).join(' | ') || '-';
   return { sem: S.sem, data: S.fim, tec: SS.nome, parque: S.local, eq: ncs.length ? ncs.map(nomeIt).join(' ; ') : '-',
            chk: ncs.length ? (ncs.length === 1 ? nomeIt(ncs[0]) + ': NÃO CONFORME' : ncs.length + ' itens: NÃO CONFORME') : 'Sem não conformidades',
            foto: fotos ? 'SIM' : 'NÃO', qtd: fotos, obs };
@@ -489,20 +517,22 @@ async function enviar(){
   const L = linhaRelatorio(), respostas = {}, fotos = [];
   ITENS.forEach(e => {
     const s = E(e.k);
-    respostas[e.nome + ' (' + e.ref + ')'] = {
+    const la = ficou(e), nums = [];   /* nums = número de cada foto no envio: liga a foto ao item no Portal */
+    idsFotos(e).forEach(id => { fotos.push({ titulo: tituloFoto(id), dataUrl: FOTO[id].url }); nums.push(fotos.length); });
+    respostas[nomeIt(e)] = {
       equipamento: { id: e.item.id, descricao: e.item.descricao, qtd: e.item.qtd, local: e.item.local },
-      campos: Object.fromEntries(e.campos.map(c => [c[1], s.c[c[0]] || ''])),
-      inspecao: Object.fromEntries(e.perg.map((p, i) => [p[0], s.r[i] || ''])),
-      observacao: s.obs.trim()
+      onde: e.item.outroParque ? s.onde : '',   /* '' | comigo | ficou */
+      campos: la ? {} : Object.fromEntries(e.campos.map(c => [c[1], s.c[c[0]] || ''])),
+      inspecao: la ? {} : Object.fromEntries(e.perg.map((p, i) => [p[0], s.r[i] || ''])),
+      observacao: s.obs.trim(), fotos: nums
     };
-    e.fotos.forEach(f => { const id = e.k + '|' + f[0]; if(FOTO[id]) fotos.push({ titulo: f[1], dataUrl: FOTO[id].url }); });
   });
   if(fotos.length > LIMITE_FOTOS)
     return { ok: false, erro: 'São ' + fotos.length + ' fotos e o servidor aceita até ' + LIMITE_FOTOS + ' por envio por enquanto. Avise o Almoxarifado.' };
-  /* itens = chaves conferidas no servidor: só passa o que está no nome do técnico no projeto atual */
+  /* itens = chaves conferidas no servidor: só passa o que está no nome do técnico */
   const corpo = { acao: 'checklistEI', token: SS.token, envio: {
     sem: S.sem, local: S.local, equipamentoNC: L.eq, checklist: L.chk, observacoes: L.obs,
-    itens: ITENS.map(e => e.item.chave), foraDoNome: [],
+    itens: ITENS.map(e => e.item.chave), ficou: ITENS.filter(ficou).map(e => e.item.chave), foraDoNome: [],
     respostas: Object.assign({ 'Observações gerais': S.obs.trim() }, respostas), fotos } };
   try{
     const res = await fetch(ENDPOINT, { method: 'POST', body: JSON.stringify(corpo) });
@@ -514,17 +544,13 @@ function render(){
   const lista = S.lista, proj = lista && lista.projeto;
   if(!trav && CONSULTA !== 'ok' && !lista){
     $('app').innerHTML = painelPend() + (CONSULTA === 'carregando'
-      ? '<div class="panel estado">Consultando os equipamentos no seu nome no projeto em que você está…</div>'
+      ? '<div class="panel estado">Consultando os equipamentos no seu nome…</div>'
       : '<div class="panel"><div class="msg erro" style="margin-top:0">Não consegui consultar seus equipamentos agora. O checklist só abre com a lista do almoxarifado.</div><button type="button" class="btn pri" id="tentar" style="width:100%;margin-top:10px">Tentar de novo</button></div>');
     return;
   }
   if(!trav && !ITENS.length){
-    const locs = ((lista && lista.outrosLocais) || []).map(l => esc(l.local) + ' (' + l.qtd + ')').join(' · ');
     $('app').innerHTML = painelPend() + '<div class="panel"><div class="msg aviso" style="margin-top:0">'
-      + (!proj ? '<b>Não há nenhum item no seu nome no almoxarifado.</b> Se você está com algum equipamento, fale com o Almoxarifado.'
-               : '<b>Nenhum item no seu nome no projeto ' + esc(proj.parque) + '.</b> Se você está com equipamento aqui, peça ao Almoxarifado para transferir para o seu nome neste parque.')
-      + '</div>' + (locs ? '<div class="eq-meta" style="margin-top:8px">Seus equipamentos estão registrados em: ' + locs + '</div>' : '')
-      + '</div>';
+      + '<b>Não há nenhum item no seu nome no almoxarifado.</b> Se você está com algum equipamento, fale com o Almoxarifado.</div></div>';
     return;
   }
   const foco = document.activeElement, fsel = foco && foco.matches && foco.matches('input[type=text],textarea') ? ['data-campo','data-obs','id'].map(a => foco.getAttribute(a) && '[' + a + '="' + foco.getAttribute(a) + '"]').find(Boolean) : null, pos = fsel ? foco.selectionStart : 0;
@@ -534,8 +560,7 @@ function render(){
     + (proj ? '<div class="full"><span class="lbl">Projeto em que você está</span><div class="fixo">' + cadeado + esc(S.local) + (proj.cliente ? ' · ' + esc(proj.cliente) : '') + '</div></div>'
             : '<div class="full"><span class="lbl">' + (lista.semFiltro ? 'Todos os itens no seu nome · em' : 'Sem projeto ativo · itens em') + '</span><div class="fixo">' + cadeado + esc(S.local) + '</div></div>')
     + '</div>'
-    + '<div class="trava"><span class="n">5</span><span>Nome vem do login, data e semana são as de hoje. A lista mostra <b>só</b> os itens no seu nome'
-    + (proj ? ' neste projeto (escala, aba SUPERVISORES).' : (lista.semFiltro ? ' (todos os locais).' : ' (você não está em projeto ativo hoje).')) + '</span></div>'
+    + '<div class="trava"><span class="n">5</span><span>Nome vem do login, data e semana são as de hoje. A lista mostra <b>só</b> os itens no seu nome, em qualquer parque.' + (ITENS.some(e => e.item.outroParque) ? ' Nos que estão registrados em outro parque, diga se estão com você.' : '') + '</span></div>'
     + '<div class="trava"><span class="n">1</span><span>Foto só de hoje · <b>2</b> carimbo na foto · <b>3</b> mesma foto em dois itens ou igual à do envio anterior é barrada · <b>4</b> foto tremida ou preta é barrada.</span></div>'
     + '<div style="margin-top:10px"><div class="prog"><span>' + prontos + ' de ' + total + ' equipamentos prontos</span>' + (trav ? '<span class="chip">' + cadeado + ' Finalizado</span>' : '') + '</div><div class="barra"><i style="width:' + (total ? Math.round(100 * prontos / total) : 0) + '%"></i></div></div>'
     + (!trav && CONSULTA === 'carregando' ? '<div class="msg info">Conferindo a lista do almoxarifado…</div>' : '')
@@ -551,7 +576,12 @@ function render(){
       + '<div class="msg info">O Almoxarifado confere as fotos no Portal até terça 14:00. O resultado (aprovado ou reprovado, com o motivo) entra na aba Status Consolidado.</div>'
       + '<span class="lbl" style="margin-top:12px">Histórico</span><ul class="hist">' + S.hist.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></section>';
   }
-  ITENS.forEach(e => { h += cardEq(e); });
+  let grupo = '';
+  ITENS.forEach(e => {
+    const g = e.item.outroParque ? 'Registrados em ' + e.item.local : proj ? 'Registrados em ' + S.local + ' (onde você está)' : '';
+    if(g !== grupo){ grupo = g; h += '<div class="grupo">' + esc(g) + '</div>'; }
+    h += cardEq(e);
+  });
   h += '<section class="panel" style="margin-top:12px"><span class="lbl">Observações gerais</span><textarea id="obsGeral"' + (trav ? ' disabled' : '') + '>' + esc(S.obs) + '</textarea></section>';
   if(!trav) h += '<div class="fim">' + (pend.length ? '<div class="pend">Faltam ' + pend.length + '. Próximo: ' + esc(pend[0]) + '</div>' : '')
     + (ERRO_ENVIO ? '<div class="msg erro" style="margin:0 0 8px">' + esc(ERRO_ENVIO) + '</div>' : '')
@@ -592,6 +622,14 @@ $('app').addEventListener('click', async e => {
   const b = e.target.closest('button, img[data-zoom]'); if(!b) return;
   if(b.dataset.zoom){ $('zoomImg').src = ver(b.dataset.zoom); return $('zoom').showModal(); }
   if(b.dataset.r){ const [k, i] = b.dataset.r.split('|'), s = E(k); s.r[i] = s.r[i] === b.dataset.v ? '' : b.dataset.v; guardar(); return render(); }
+  if(b.dataset.onde){
+    const k = b.dataset.onde, s = E(k), it = ITENS.find(x => x.k === k);
+    s.onde = s.onde === b.dataset.v ? '' : b.dataset.v;
+    /* repete a observação já escrita para outro item que ficou no mesmo parque */
+    const igual = s.onde === 'ficou' && !s.obs.trim() && ITENS.find(x => x.k !== k && ficou(x) && x.item.local === it.item.local && E(x.k).obs.trim());
+    if(igual) s.obs = E(igual.k).obs;
+    guardar(); return render();
+  }
   if(b.id === 'tentar') return buscarLista();
   if(b.id === 'reenviar') return reenviar();
   if(b.id === 'finalizar'){
@@ -624,9 +662,9 @@ async function buscarLista(){
   if(!r || !r.ok){ CONSULTA = 'erro'; return render(); }
   CONSULTA = 'ok';
   if(S.fim) return render();          /* já enviado: fica a lista do envio */
-  S.lista = { projeto: r.projeto, itens: r.itens || [], outrosLocais: r.outrosLocais || [], semFiltro: !!r.semFiltro };
+  S.lista = { projeto: r.projeto, itens: r.itens || [], semFiltro: !!r.semFiltro };
   S.local = r.projeto ? r.projeto.parque : (r.locais || []).join(' / ');
-  /* equipamento que saiu do nome do técnico (ou do projeto): sai do rascunho e as fotos dele também */
+  /* equipamento que saiu do nome do técnico: sai do rascunho e as fotos dele também */
   const antes = ITENS.map(e => e.k);
   montarItens(S.lista);
   const agora = ITENS.map(e => e.k);
