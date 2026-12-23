@@ -2,6 +2,14 @@
 
 ## Histórico de versões
 
+### v1.12.0 — 23/12/2026 — Controle de Frota sai do Ferramentas de Campo e vai para o Portal Administrativo
+
+- **Removidos:** a tela `controle-frota/` e o card "Controle de Frota" do menu (v1.11.0). Os administrativos agora usam o módulo **Frota › Controle de veículos**
+  do **Portal Administrativo** (repositório `administrativo`), com o login do próprio portal. A regra continua a da coluna C da Mini Master (ADMINISTRATIVO ou DIRETORIA).
+- **Servidor (Apps Script do RDO):** as ações `veiculoAdmin*` passaram a aceitar o token do portal (confirmado na ação `sessao` do Apps Script do portal); o token do
+  Ferramentas de Campo não vale mais para o controle de frota. A **Solicitação de Veículo do técnico não mudou** (06:00–18:00, carros de projetos ativos, aviso de 15 min).
+- `CACHE` do `sw.js` subiu para v87.
+
 ### v1.11.0 — 23/12/2026 — Controle de Frota (administrativo), horário 06:00–18:00 e aviso de 15 min
 
 - **Nova tela `controle-frota/index.html` + card "Controle de Frota"** no menu, **só para quem está com ADMINISTRATIVO, ADMINISTRATIVO/ ENG ou DIRETORIA na coluna C da Mini Master** (25 pessoas em 23/12/2026).

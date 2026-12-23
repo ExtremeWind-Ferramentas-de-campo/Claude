@@ -369,16 +369,6 @@
         </span>
         <span class="go" id="cardVeiculoGo"><i class="fas fa-lock"></i> Em breve</span>
       </a>
-      <!-- Controle de Frota (23/12/2026): só aparece para quem tem cargo ADMINISTRATIVO na mini master.
-           Quem decide é o servidor (veiculoAdminStatus); esconder aqui é só conforto, a trava de verdade é no Apps Script. -->
-      <a class="app-card" id="cardFrotaAdm" href="controle-frota/index.html" style="--c:#0e7c7b;display:none">
-        <span class="ico"><i class="fas fa-truck-pickup"></i></span>
-        <span class="txt">
-          <span class="app-title">Controle de Frota</span>
-          <span class="app-desc">Ver todos os carros e bloquear ou desbloquear (administrativo)</span>
-        </span>
-        <span class="go">Abrir <i class="fas fa-arrow-right"></i></span>
-      </a>
     </div>
   </section>
 </main>
@@ -480,7 +470,6 @@ function abrirMenu(s){
   document.getElementById('sessaoNome').textContent = s.nome + ' · mat. ' + s.mat;
   pintarTela();
   if(typeof atualizarCardVeiculo === 'function') atualizarCardVeiculo();
-  if(typeof atualizarCardFrotaAdmin === 'function') atualizarCardFrotaAdmin(s);
 }
 
 document.getElementById('btnSair').addEventListener('click', ()=>{
@@ -668,37 +657,6 @@ async function atualizarCardVeiculo(){
   const lib = !!(j && j.ok && j.liberado);
   if(j && j.ok){ try{ sessionStorage.setItem('ew_veic_lib', JSON.stringify({v:lib, t:Date.now()})); }catch(_){} }
   pintarCardVeiculo(lib);
-}
-
-/* ---------- Controle de Frota: só o administrativo vê o card (o servidor responde) ---------- */
-function frotaAdmJsonp(token){
-  return new Promise(resolve=>{
-    const cb = '__vcAdmCb' + Date.now();
-    let pronto = false;
-    window[cb] = j => { pronto = true; resolve(j); try{ delete window[cb]; }catch(_){ window[cb]=null; } };
-    const sc = document.createElement('script');
-    sc.src = ENDPOINT + '?acao=veiculoAdminStatus&token=' + encodeURIComponent(token) + '&callback=' + cb;
-    sc.onerror = ()=>{ if(!pronto) resolve(null); };
-    document.head.appendChild(sc);
-    setTimeout(()=>{ if(!pronto) resolve(null); }, 15000);
-  });
-}
-async function atualizarCardFrotaAdmin(s){
-  const el = document.getElementById('cardFrotaAdm');
-  if(!el || !s || !s.token) return;
-  try{
-    const g = JSON.parse(sessionStorage.getItem('ew_frota_adm') || 'null');
-    if(g && g.m === s.mat && (Date.now() - g.t) < 10*60*1000){ el.style.display = g.v ? '' : 'none'; return; }
-  }catch(_){}
-  let j = null;
-  try{
-    const r = await fetch(ENDPOINT, {method:'POST', body: JSON.stringify({acao:'veiculoAdminStatus', token:s.token})});
-    j = await r.json();
-  }catch(_){ j = null; }
-  if(!j) j = await frotaAdmJsonp(s.token);
-  const adm = !!(j && j.ok && j.admin);
-  if(j && j.ok){ try{ sessionStorage.setItem('ew_frota_adm', JSON.stringify({v:adm, t:Date.now(), m:s.mat})); }catch(_){} }
-  el.style.display = adm ? '' : 'none';
 }
 
 /* ------- entrada ------- */
