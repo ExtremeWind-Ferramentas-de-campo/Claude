@@ -13,6 +13,8 @@
     1) regras de liberação + espera de 60 s + "declaro que li e estou ciente";
     2) formulário (equipe, solicitante e supervisor vêm do login; placa só do parque do projeto);
     3) protocolo. O bot do WhatsApp (Chico Ventania) avisa o grupo e libera na Getrak.
+  23/12/2026: o técnico libera sozinho das 06:00 às 18:00 (hora local do veículo) qualquer carro de projeto ativo; fora disso só a
+  administração libera (tela "Controle de Frota"). Depois do envio a tela avisa que a liberação pode levar até 15 minutos.
   Backend: ações veiculo* em EW-Apps-Script-RDO/SolicitacaoVeiculo.gs (mesmo Apps Script do login).
   Travada pelo servidor enquanto a propriedade VEICULO_LIBERADO não for SIM.
   A espera de 60 s também é conferida no servidor (desafio assinado) — não basta mexer na tela.
@@ -133,7 +135,7 @@
   <!-- 2) formulário -->
   <section class="sv-bloco" id="vForm" hidden>
     <h2>Dados da solicitação</h2>
-    <p class="sv-sub">Equipe, supervisor e solicitante vêm do seu login e não podem ser alterados.</p>
+    <p class="sv-sub" id="subForm">Equipe, supervisor e solicitante vêm do seu login e não podem ser alterados.</p>
     <dl class="sv-fixos">
       <div><dt>Equipe</dt><dd id="fEquipe">—</dd></div>
       <div><dt>Supervisor</dt><dd id="fSup">—</dd></div>
@@ -187,6 +189,7 @@
   <section class="sv-bloco sv-fim" id="vFim" hidden>
     <h2 id="fimTit">Solicitação enviada</h2>
     <p class="sv-sub" id="fimTxt"></p>
+    <div class="sv-msg aviso on" id="fimAviso" role="status"></div>
     <div class="sv-campo"><span class="rot2">Protocolo</span><div class="sv-prot" id="fimProt">—</div></div>
     <div class="sv-bts"><button type="button" class="sv-bt sec" id="btNova">Fazer outra solicitação</button><a class="sv-bt" href="../index.html#ferramentas" style="text-align:center;text-decoration:none">Voltar ao menu</a></div>
   </section>
@@ -352,18 +355,27 @@ function iniciarForm(){
   $('fSup').textContent = D.projeto.supervisor || '—';
   $('fNome').textContent = D.nome || S.nome || '—';
   // veículos do parque: só os dele
-  $('opcVeiculo').innerHTML = D.veiculos.map((v, i) =>
-    '<label class="sv-opcao"><input type="radio" name="veiculo" value="' + esc(v.placa) + '"' + (D.veiculos.length === 1 ? ' checked' : '') + '>' +
-    '<span>' + esc(v.placa) + '<em>' + esc(v.frota ? 'Frota ' + v.frota : '') + '</em></span></label>').join('');
+  // veículos: primeiro os do projeto dele, depois os de outros projetos ativos (23/12/2026)
+  const meus = D.veiculos.filter(v => v.meu), outros = D.veiculos.filter(v => !v.meu);
+  const item = (v, marcado) => '<label class="sv-opcao"><input type="radio" name="veiculo" value="' + esc(v.placa) + '"' + (marcado ? ' checked' : '') + '>' +
+    '<span>' + esc(v.placa) + '<em>' + esc((v.frota ? 'Frota ' + v.frota : '') + (!v.meu && v.projeto ? (v.frota ? ' · ' : '') + v.projeto : '')) + '</em></span></label>';
+  const unico = (meus.length === 1) || (D.veiculos.length === 1);
+  const servidorNovo = D.veiculos.some(v => v.meu !== undefined);   // servidor antigo não manda "meu": lista simples, como antes
+  $('opcVeiculo').innerHTML = !servidorNovo
+    ? D.veiculos.map(v => item(v, D.veiculos.length === 1)).join('')
+    : (meus.length ? '<div class="sv-sub" style="margin:0">Do seu projeto</div>' + meus.map(v => item(v, unico && (meus.length === 1 ? true : false))).join('') : '') +
+    (outros.length ? '<div class="sv-sub" style="margin:' + (meus.length ? '10px' : '0') + ' 0 0">' + (meus.length ? 'Outros projetos ativos' : 'Veículos de projetos ativos') + '</div>' + outros.map(v => item(v, !meus.length && outros.length === 1)).join('') : '');
+  $('subForm').textContent = 'Equipe, supervisor e solicitante vêm do seu login e não podem ser alterados.' + (D.pais === 'MX' ? ' Data e horários em hora do México.' : '');
   const f = $('fData');
   f.min = D.hoje; f.max = somaDias(D.hoje, D.diasAdiante); f.value = D.hoje;
   $('fSaida').value = ''; $('fRetorno').value = ''; $('fDestino').value = ''; $('fMotivo').value = '';
   document.querySelectorAll('input[name=limite]').forEach(r => r.checked = false);
   chaveEnvio = (crypto && crypto.randomUUID) ? crypto.randomUUID() : ('k' + Date.now() + Math.random().toString(16).slice(2));
   const hora = Number((D.agora || '00:00').split(':')[0]);
+  const ini = (D.horaInicio == null ? 0 : D.horaInicio);   // servidor antigo não manda horaInicio: janela até as 18h, como antes
   const av = $('avisoHora');
-  if(hora >= D.horaLimite){
-    av.textContent = 'Agora são ' + D.agora + ': depois das ' + D.horaLimite + 'h a liberação não é automática. O pedido vai para o grupo e depende da avaliação do setor de frota.';
+  if(hora < ini || hora >= D.horaLimite){
+    av.textContent = 'Agora são ' + D.agora + ': fora do horário de liberação automática (' + p2(ini) + ':00 às ' + p2(D.horaLimite) + ':00). O pedido vai para o grupo e só a administração pode liberar.';
     av.classList.add('on');
   } else { av.classList.remove('on'); av.textContent = ''; }
   $('avisoLimite').classList.remove('on');
@@ -445,10 +457,13 @@ $('btEnviar').addEventListener('click', async ()=>{
 function concluir(j){
   const frota = j.modo === 'FROTA';
   $('vFim').classList.toggle('frota', frota);
-  $('fimTit').textContent = frota ? 'Pedido registrado — aguardando a frota' : 'Solicitação enviada!';
+  $('fimTit').textContent = frota ? 'Pedido registrado — aguardando a administração' : 'Solicitação enviada!';
   $('fimTxt').textContent = frota
-    ? 'Como o pedido foi feito depois das ' + D.horaLimite + 'h, ele vai para o grupo mas NÃO é liberado automaticamente: o setor de frota avalia.'
+    ? 'Como o pedido foi feito fora do horário (' + p2(D.horaInicio == null ? 0 : D.horaInicio) + ':00 às ' + p2(D.horaLimite) + ':00), ele vai para o grupo mas NÃO é liberado automaticamente: só a administração libera.'
     : 'O Chico Ventania vai avisar o grupo e liberar o veículo na Getrak. Acompanhe o andamento abaixo.';
+  $('fimAviso').textContent = frota
+    ? '⏱️ Atenção: depois que a administração liberar, o veículo pode levar até 15 minutos para ficar liberado no rastreador.'
+    : '⏱️ Atenção: a liberação pode demorar até 15 minutos. Aguarde, acompanhe o andamento abaixo e só use o veículo depois de aparecer "Veículo liberado".';
   $('fimProt').textContent = j.id || '—';
   mostrar('vFim'); window.scrollTo(0,0);
   atualizarMinhas();
