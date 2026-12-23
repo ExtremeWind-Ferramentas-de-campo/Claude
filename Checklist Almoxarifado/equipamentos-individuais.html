@@ -94,6 +94,7 @@
   dialog{border:0;border-radius:14px;padding:0;max-width:94vw;background:#000}dialog img{display:block;max-width:94vw;max-height:84vh}
   dialog::backdrop{background:rgba(0,0,0,.7)}
   footer{text-align:center;font-size:12px;color:var(--mut);margin-top:16px}
+  body.embed header,body.embed footer{display:none}body.embed .wrap{padding-top:0}
 </style>
 </head>
 <body>
@@ -118,7 +119,17 @@ function sessao(){
   try{ const s = JSON.parse(localStorage.getItem('ew_sessao') || 'null'); return (s && s.token && s.exp > Date.now()) ? s : null; }catch(_){ return null; }
 }
 const SS = sessao();
-if(!SS){ location.replace('../index.html'); return; }
+/* v1.13.0: aberta dentro de Meus Equipamentos (aba Checklist) com ?embed=1 */
+const EMBED = /[?&]embed=1\b/.test(location.search);
+const sair = () => (EMBED ? window.top : window).location.replace('../index.html');
+if(!SS){ sair(); return; }
+if(EMBED){
+  document.body.classList.add('embed');
+  /* a aba de Meus Equipamentos ajusta a altura do quadro pela mensagem */
+  const W = document.querySelector('.wrap');
+  const avisar = () => { try{ parent.postMessage({ ewEiAltura: Math.ceil(W.getBoundingClientRect().height) + 8 }, location.origin); }catch(_){} };
+  try{ new ResizeObserver(avisar).observe(W); }catch(_){ setInterval(avisar, 1000); }
+}
 
 /* Semana do relatório: a janela vai de quarta a terça e leva o número ISO da
    quinta-feira dela (igual ao RELATÓRIO CHECK LIST: W50 = 10/12 a 15/12). */
@@ -168,13 +179,16 @@ const EQ = [
 
 /* ---------- estado ---------- */
 const KEY = 'ew_ei_' + SS.mat, KEY_ANT = 'ew_ei_ant_' + SS.mat;
-let S = null, MEUS = null, LOCAIS = [], CONSULTANDO = true;
+/* v1.13.0: ITENS = um cartão por equipamento no nome do técnico, no parque do
+   projeto atual dele (ação checklistEI/etapa itens). Equipamento que não é de
+   nenhum dos 8 tipos do checklist (ferramenta etc.) fica em OUTROS, só listado. */
+let S = null, ITENS = [], OUTROS = [], CONSULTA = 'carregando';   /* 'carregando' | 'ok' | 'erro' */
 const FOTO = {};    /* 'k|f' -> {url, hash, info, aviso} */
 const VER = {};     /* 'k|f' -> blob: para exibir */
 let ERR = {};
-function novo(){ return { dia: dataBR(HOJE), sem: SEMANA, local: '', obs: '', eq: {}, fim: null, hist: [] }; }
+function novo(){ return { dia: dataBR(HOJE), sem: SEMANA, local: '', obs: '', eq: {}, fim: null, hist: [], lista: null }; }
 function guardar(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(_){} }
-const E = k => S.eq[k] || (S.eq[k] = { r: {}, c: {}, tem: '', just: '', obs: '' });
+const E = k => S.eq[k] || (S.eq[k] = { r: {}, c: {}, obs: '' });
 function anteriores(){ try{ return JSON.parse(localStorage.getItem(KEY_ANT) || 'null'); }catch(_){ return null; } }
 
 /* fotos no IndexedDB (grandes demais para o localStorage) */
@@ -182,7 +196,7 @@ let DB = null;
 function abrirDB(){ return new Promise(ok => { try{ const r = indexedDB.open('ew_ei', 1); r.onupgradeneeded = () => r.result.createObjectStore('f'); r.onsuccess = () => { DB = r.result; ok(); }; r.onerror = () => ok(); }catch(_){ ok(); } }); }
 function dbOp(modo, fn){ return new Promise(ok => { if(!DB) return ok(null); try{ const t = DB.transaction('f', modo), r = fn(t.objectStore('f')); t.oncomplete = () => ok(r && r.result); t.onerror = () => ok(null); }catch(_){ ok(null); } }); }
 const chaveDB = id => SS.mat + '|' + id;
-async function carregarFotos(){ for(const e of EQ) for(const f of e.fotos){ const id = e.k + '|' + f[0], v = await dbOp('readonly', s => s.get(chaveDB(id))); if(v) FOTO[id] = v; } }
+async function carregarFotos(){ for(const e of ITENS) for(const f of e.fotos){ const id = e.k + '|' + f[0], v = await dbOp('readonly', s => s.get(chaveDB(id))); if(v) FOTO[id] = v; } }
 const salvarFoto = (id, v) => dbOp('readwrite', s => s.put(v, chaveDB(id)));
 const apagarFoto = id => dbOp('readwrite', s => s.delete(chaveDB(id)));
 function ver(id){
@@ -193,26 +207,24 @@ function ver(id){
 }
 function soltar(id){ if(VER[id]){ URL.revokeObjectURL(VER[id]); delete VER[id]; } }
 
-/* ---------- Meus Equipamentos (só leitura) ---------- */
-function jsonp(){
-  return new Promise(resolve => {
-    const cb = '__ei' + Date.now(); let pronto = false;
-    window[cb] = j => { pronto = true; resolve(j); try{ delete window[cb]; }catch(_){} };
-    const sc = document.createElement('script');
-    sc.src = ENDPOINT + '?acao=meusEquipamentos&token=' + encodeURIComponent(SS.token) + '&callback=' + cb;
-    sc.onerror = () => { if(!pronto) resolve(null); };
-    document.head.appendChild(sc);
-    setTimeout(() => { if(!pronto) resolve(null); }, 30000);
-  });
-}
+/* ---------- equipamentos do técnico no projeto atual (só leitura) ---------- */
 async function consultar(){
-  let r = null;
-  try{ const res = await fetch(ENDPOINT, {method:'POST', body: JSON.stringify({acao:'meusEquipamentos', token: SS.token})}); r = await res.json(); }catch(_){ r = null; }
-  if(!r) r = await jsonp();
-  return r;
+  try{ const res = await fetch(ENDPOINT, {method:'POST', body: JSON.stringify({acao:'checklistEI', etapa:'itens', token: SS.token})}); return await res.json(); }
+  catch(_){ return null; }
 }
 function semAcento(s){ return String(s || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
-function noNome(e){ if(!MEUS) return null; return MEUS.filter(x => e.acha.test(semAcento(x.descricao))); }
+/* lista = { projeto:{parque,cliente,supervisor}|null, itens:[{chave,id,descricao,qtd,local}], outrosLocais } */
+function montarItens(lista){
+  ITENS = []; OUTROS = [];
+  ((lista && lista.itens) || []).forEach((x, i) => {
+    const t = EQ.find(e => e.acha.test(semAcento(x.descricao)));
+    if(!t){ OUTROS.push(x); return; }
+    const k = t.k + '_' + (String(x.id || '').replace(/[^A-Za-z0-9]/g, '') || 'd' + i);
+    const ref = (x.id ? 'ID ' + x.id : x.descricao);
+    ITENS.push(Object.assign({}, t, { k, tipo: t.k, item: x, ref,
+      fotos: t.fotos.map(f => [f[0], f[1] + ' (' + ref + ')']) }));
+  });
+}
 
 /* ---------- foto: data, foco, luz, repetida e carimbo ---------- */
 function mesmoDia(a, b){ return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
@@ -277,7 +289,7 @@ async function dataExif(file){
   }catch(_){}
   return null;
 }
-function tituloFoto(id){ const [k, f] = id.split('|'), e = EQ.find(x => x.k === k); return (e.fotos.find(x => x[0] === f) || [,''])[1]; }
+function tituloFoto(id){ const [k, f] = id.split('|'), e = ITENS.find(x => x.k === k); if(!e) return ''; return (e.fotos.find(x => x[0] === f) || [,''])[1]; }
 async function receberFoto(id, file, galeria){
   const agora = new Date();
   const tirada = (await dataExif(file)) || new Date(file.lastModified || Date.now());
@@ -311,7 +323,7 @@ async function postar(corpo){
 }
 async function carregarStatus(){
   const r = await postar({ acao: 'checklistEI', etapa: 'status', token: SS.token });
-  if(r && r.sessao === false){ location.replace('../index.html'); return; }
+  if(r && r.sessao === false){ sair(); return; }
   ST = r && r.ok ? r : null;
   render();
 }
@@ -385,7 +397,7 @@ async function reenviar(){
   REENVIANDO = false;
   if(!r || !r.ok){
     ERRO_REE = (r && r.erro) || 'Sem conexão com o servidor. Nada foi perdido: confira a internet e toque de novo.';
-    if(r && r.sessao === false) setTimeout(() => location.replace('../index.html'), 2500);
+    if(r && r.sessao === false) setTimeout(sair, 2500);
     return render();
   }
   try{
@@ -400,10 +412,7 @@ async function reenviar(){
 
 /* ---------- regras ---------- */
 function situacao(e){
-  const s = E(e.k), lista = noNome(e);
-  if(s.tem === 'nao') return { na: true };
-  if(lista && !lista.length && s.tem !== 'sim') return { falta: 'diga se tem ou não este equipamento' };
-  if(lista && !lista.length && s.tem === 'sim' && !s.just.trim()) return { falta: 'justifique: o equipamento não está no seu nome' };
+  const s = E(e.k);
   for(const c of e.campos){ if(!(s.c[c[0]] || '').trim()) return { falta: 'preencha ' + c[1].toLowerCase() }; }
   let nc = [];
   for(let i = 0; i < e.perg.length; i++){
@@ -417,8 +426,8 @@ function situacao(e){
 }
 function pendencias(){
   const p = [];
-  if(!S.local.trim()) p.push('Local: informe o parque');
-  EQ.forEach(e => { const s = situacao(e); if(s.falta) p.push(e.nome + ': ' + s.falta); });
+  if(!ITENS.length) p.push('nenhum equipamento para conferir');
+  ITENS.forEach(e => { const s = situacao(e); if(s.falta) p.push(e.nome + ' (' + e.ref + '): ' + s.falta); });
   return p;
 }
 
@@ -432,22 +441,12 @@ function blocoFoto(e, f, trav){
   return h + '</div>';
 }
 function cardEq(e){
-  const s = E(e.k), sit = situacao(e), trav = !!S.fim, lista = noNome(e), dis = trav ? ' disabled' : '';
-  const cls = sit.na ? 'na' : sit.ok ? (sit.nc.length ? 'nc' : 'ok') : '';
-  const chip = sit.na ? '<span class="chip">Não tenho</span>' : sit.ok ? (sit.nc.length ? '<span class="chip nc">Não conforme</span>' : '<span class="chip ok">Conforme</span>') : '<span class="chip">Pendente</span>';
-  let h = '<div class="eq ' + cls + '"><div class="eq-topo"><div><div class="eq-nome">' + esc(e.nome) + '</div>';
-  if(lista === null && CONSULTANDO) h += '<div class="eq-meta">Conferindo no almoxarifado…</div>';
-  else if(lista === null) h += '<div class="eq-meta">Sem a lista do almoxarifado agora: conferência de "no seu nome" desligada.</div>';
-  else if(lista.length) h += '<div class="eq-meta">No seu nome: ' + lista.map(x => esc(x.descricao) + (x.id ? ' (ID ' + esc(x.id) + ')' : '')).join(' · ') + '</div>';
-  else h += '<div class="eq-meta fora">⚠ Não está no seu nome no almoxarifado</div>';
-  h += '</div>' + (trav ? cadeado : '') + chip + '</div>';
-  if(lista && !lista.length){
-    h += '<div class="trava"><span class="n">5</span><span>Este equipamento não consta no seu nome. Se você não tem, marque "Não tenho". Se tem, preencha e explique de onde veio.</span></div>'
-      + '<div class="naoTenho"><button type="button" class="btn' + (s.tem === 'nao' ? ' pri' : '') + '" data-tem="nao" data-k="' + e.k + '"' + dis + '>Não tenho</button>'
-      + '<button type="button" class="btn' + (s.tem === 'sim' ? ' pri' : '') + '" data-tem="sim" data-k="' + e.k + '"' + dis + '>Tenho, mas não está no meu nome</button></div>';
-    if(s.tem === 'sim') h += '<div class="campo"><span class="lbl">De onde veio este equipamento? (obrigatório)</span><textarea data-just="' + e.k + '"' + dis + '>' + esc(s.just) + '</textarea></div>';
-    if(s.tem !== 'sim') return h + '</div>';
-  }
+  const s = E(e.k), sit = situacao(e), trav = !!S.fim, dis = trav ? ' disabled' : '', x = e.item;
+  const cls = sit.ok ? (sit.nc.length ? 'nc' : 'ok') : '';
+  const chip = sit.ok ? (sit.nc.length ? '<span class="chip nc">Não conforme</span>' : '<span class="chip ok">Conforme</span>') : '<span class="chip">Pendente</span>';
+  let h = '<div class="eq ' + cls + '"><div class="eq-topo"><div><div class="eq-nome">' + esc(e.nome) + '</div>'
+    + '<div class="eq-meta">No seu nome: ' + esc(x.descricao) + (x.id ? ' · ID ' + esc(x.id) : '') + (x.qtd > 1 ? ' · qtd ' + esc(x.qtd) : '') + '</div>'
+    + '</div>' + (trav ? cadeado : '') + chip + '</div>';
   if(e.campos.length){
     h += '<div class="grid2 campo">';
     e.campos.forEach(c => {
@@ -472,49 +471,67 @@ function cardEq(e){
   return h + '</div>';
 }
 function linhaRelatorio(){
-  const ncs = EQ.filter(e => { const s = situacao(e); return s.ok && s.nc.length; });
-  const fotos = Object.keys(FOTO).length;
-  const obs = [S.obs.trim()].concat(EQ.map(e => E(e.k).obs.trim() ? e.nome + ': ' + E(e.k).obs.trim() : '')).concat(EQ.map(e => E(e.k).tem === 'sim' ? e.nome + ' fora do nome: ' + E(e.k).just.trim() : '')).filter(Boolean).join(' | ') || '-';
-  return { sem: S.sem, data: S.fim, tec: SS.nome, parque: S.local, eq: ncs.length ? ncs.map(e => e.nome).join(' ; ') : '-',
-           chk: ncs.length ? (ncs.length === 1 ? ncs[0].nome + ': NÃO CONFORME' : ncs.length + ' itens: NÃO CONFORME') : 'Sem não conformidades',
+  const ncs = ITENS.filter(e => { const s = situacao(e); return s.ok && s.nc.length; });
+  const fotos = Object.keys(FOTO).length, nomeIt = e => e.nome + ' (' + e.ref + ')';
+  const obs = [S.obs.trim()].concat(ITENS.map(e => E(e.k).obs.trim() ? nomeIt(e) + ': ' + E(e.k).obs.trim() : '')).filter(Boolean).join(' | ') || '-';
+  return { sem: S.sem, data: S.fim, tec: SS.nome, parque: S.local, eq: ncs.length ? ncs.map(nomeIt).join(' ; ') : '-',
+           chk: ncs.length ? (ncs.length === 1 ? nomeIt(ncs[0]) + ': NÃO CONFORME' : ncs.length + ' itens: NÃO CONFORME') : 'Sem não conformidades',
            foto: fotos ? 'SIM' : 'NÃO', qtd: fotos, obs };
 }
 let ENVIANDO = false, ERRO_ENVIO = '';
 /* Monta o envio: a linha do relatório + respostas completas + fotos carimbadas. */
 async function enviar(){
-  const L = linhaRelatorio(), respostas = {}, fotos = [], foraDoNome = [];
-  EQ.forEach(e => {
+  const L = linhaRelatorio(), respostas = {}, fotos = [];
+  ITENS.forEach(e => {
     const s = E(e.k);
-    if(s.tem === 'sim') foraDoNome.push(e.nome + ': ' + s.just.trim());
-    respostas[e.nome] = s.tem === 'nao' ? { situacao: 'não tenho (não está no nome)' } : {
+    respostas[e.nome + ' (' + e.ref + ')'] = {
+      equipamento: { id: e.item.id, descricao: e.item.descricao, qtd: e.item.qtd, local: e.item.local },
       campos: Object.fromEntries(e.campos.map(c => [c[1], s.c[c[0]] || ''])),
       inspecao: Object.fromEntries(e.perg.map((p, i) => [p[0], s.r[i] || ''])),
-      observacao: s.obs.trim(), foraDoNome: s.tem === 'sim' ? s.just.trim() : ''
+      observacao: s.obs.trim()
     };
     e.fotos.forEach(f => { const id = e.k + '|' + f[0]; if(FOTO[id]) fotos.push({ titulo: f[1], dataUrl: FOTO[id].url }); });
   });
+  /* itens = chaves conferidas no servidor: só passa o que está no nome do técnico no projeto atual */
   const corpo = { acao: 'checklistEI', token: SS.token, envio: {
     sem: S.sem, local: S.local, equipamentoNC: L.eq, checklist: L.chk, observacoes: L.obs,
-    foraDoNome, respostas: Object.assign({ 'Observações gerais': S.obs.trim() }, respostas), fotos } };
+    itens: ITENS.map(e => e.item.chave), foraDoNome: [],
+    respostas: Object.assign({ 'Observações gerais': S.obs.trim() }, respostas), fotos } };
   try{
     const res = await fetch(ENDPOINT, { method: 'POST', body: JSON.stringify(corpo) });
     return await res.json();
   }catch(_){ return null; }
 }
 function render(){
-  const trav = !!S.fim, pend = trav ? [] : pendencias(), total = EQ.length, prontos = EQ.filter(e => { const s = situacao(e); return s.ok || s.na; }).length;
-  const foco = document.activeElement, fsel = foco && foco.matches && foco.matches('input[type=text],textarea') ? ['data-campo','data-just','data-obs','id'].map(a => foco.getAttribute(a) && '[' + a + '="' + foco.getAttribute(a) + '"]').find(Boolean) : null, pos = fsel ? foco.selectionStart : 0;
+  const trav = !!S.fim, pend = trav ? [] : pendencias(), total = ITENS.length, prontos = ITENS.filter(e => situacao(e).ok).length;
+  const lista = S.lista, proj = lista && lista.projeto;
+  if(!trav && CONSULTA !== 'ok' && !lista){
+    $('app').innerHTML = painelPend() + (CONSULTA === 'carregando'
+      ? '<div class="panel estado">Consultando os equipamentos no seu nome no projeto em que você está…</div>'
+      : '<div class="panel"><div class="msg erro" style="margin-top:0">Não consegui consultar seus equipamentos agora. O checklist só abre com a lista do almoxarifado.</div><button type="button" class="btn pri" id="tentar" style="width:100%;margin-top:10px">Tentar de novo</button></div>');
+    return;
+  }
+  if(!trav && (!proj || !ITENS.length)){
+    const locs = ((lista && lista.outrosLocais) || []).map(l => esc(l.local) + ' (' + l.qtd + ')').join(' · ');
+    $('app').innerHTML = painelPend() + '<div class="panel"><div class="msg aviso" style="margin-top:0">'
+      + (!proj ? '<b>Você não está em nenhum projeto ativo hoje.</b> O checklist lista só os equipamentos no seu nome no projeto em que você está. Fale com o seu supervisor.'
+               : '<b>Nenhum equipamento individual no seu nome no projeto ' + esc(proj.parque) + '.</b> Se você está com equipamento aqui, peça ao Almoxarifado para transferir para o seu nome neste parque.')
+      + '</div>' + (locs ? '<div class="eq-meta" style="margin-top:8px">Seus equipamentos estão registrados em: ' + locs + '</div>' : '')
+      + (OUTROS.length ? '<div class="eq-meta" style="margin-top:8px">Outros itens no seu nome neste projeto (não entram neste checklist): ' + OUTROS.map(o => esc(o.descricao)).join(' · ') + '</div>' : '')
+      + '</div>';
+    return;
+  }
+  const foco = document.activeElement, fsel = foco && foco.matches && foco.matches('input[type=text],textarea') ? ['data-campo','data-obs','id'].map(a => foco.getAttribute(a) && '[' + a + '="' + foco.getAttribute(a) + '"]').find(Boolean) : null, pos = fsel ? foco.selectionStart : 0;
   let h = painelPend() + '<section class="panel"><div class="grid2">'
     + '<div><span class="lbl">Nome completo</span><div class="fixo">' + cadeado + esc(SS.nome) + ' · mat. ' + esc(SS.mat) + '</div></div>'
     + '<div><span class="lbl">Data · semana do relatório</span><div class="fixo">' + cadeado + esc(S.dia) + ' · ' + esc(S.sem) + '</div></div>'
-    + '<div class="full"><span class="lbl">Local</span>'
-    + (LOCAIS.length ? '<select id="local"' + (trav ? ' disabled' : '') + '><option value="">Selecione o parque…</option>' + LOCAIS.map(l => '<option' + (l === S.local ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>'
-                     : '<input type="text" id="local" value="' + esc(S.local) + '" placeholder="Parque / projeto"' + (trav ? ' disabled' : '') + '>')
-    + '</div></div>'
-    + '<div class="trava"><span class="n">5</span><span>Nome vem do login, data e semana são as de hoje. O local sai dos parques onde estão os seus equipamentos.</span></div>'
+    + '<div class="full"><span class="lbl">Projeto em que você está</span><div class="fixo">' + cadeado + esc(S.local) + (proj && proj.cliente ? ' · ' + esc(proj.cliente) : '') + '</div></div>'
+    + '</div>'
+    + '<div class="trava"><span class="n">5</span><span>Nome vem do login, data e semana são as de hoje. O projeto vem da escala (aba SUPERVISORES) e a lista mostra <b>só</b> os equipamentos no seu nome neste projeto.</span></div>'
     + '<div class="trava"><span class="n">1</span><span>Foto só de hoje · <b>2</b> carimbo na foto · <b>3</b> mesma foto em dois itens ou igual à do envio anterior é barrada · <b>4</b> foto tremida ou preta é barrada.</span></div>'
-    + '<div style="margin-top:10px"><div class="prog"><span>' + prontos + ' de ' + total + ' equipamentos prontos</span>' + (trav ? '<span class="chip">' + cadeado + ' Finalizado</span>' : '') + '</div><div class="barra"><i style="width:' + Math.round(100 * prontos / total) + '%"></i></div></div>'
-    + (CONSULTANDO ? '<div class="msg info">Consultando os equipamentos no seu nome…</div>' : MEUS === null ? '<div class="msg aviso">Não consegui consultar seus equipamentos agora. Dá para preencher, mas sem conferir o que está no seu nome.</div>' : '')
+    + '<div style="margin-top:10px"><div class="prog"><span>' + prontos + ' de ' + total + ' equipamentos prontos</span>' + (trav ? '<span class="chip">' + cadeado + ' Finalizado</span>' : '') + '</div><div class="barra"><i style="width:' + (total ? Math.round(100 * prontos / total) : 0) + '%"></i></div></div>'
+    + (!trav && CONSULTA === 'carregando' ? '<div class="msg info">Conferindo a lista do almoxarifado…</div>' : '')
+    + (!trav && OUTROS.length ? '<div class="eq-meta" style="margin-top:8px">Outros itens no seu nome neste projeto (não entram neste checklist): ' + OUTROS.map(o => esc(o.descricao)).join(' · ') + '</div>' : '')
     + '</section>';
   if(trav){
     const L = linhaRelatorio();
@@ -527,7 +544,7 @@ function render(){
       + '<div class="msg info">O Almoxarifado confere as fotos no Portal até terça 14:00. O resultado (aprovado ou reprovado, com o motivo) entra na aba Status Consolidado.</div>'
       + '<span class="lbl" style="margin-top:12px">Histórico</span><ul class="hist">' + S.hist.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></section>';
   }
-  EQ.forEach(e => { h += cardEq(e); });
+  ITENS.forEach(e => { h += cardEq(e); });
   h += '<section class="panel" style="margin-top:12px"><span class="lbl">Observações gerais</span><textarea id="obsGeral"' + (trav ? ' disabled' : '') + '>' + esc(S.obs) + '</textarea></section>';
   if(!trav) h += '<div class="fim">' + (pend.length ? '<div class="pend">Faltam ' + pend.length + '. Próximo: ' + esc(pend[0]) + '</div>' : '')
     + (ERRO_ENVIO ? '<div class="msg erro" style="margin:0 0 8px">' + esc(ERRO_ENVIO) + '</div>' : '')
@@ -540,17 +557,15 @@ function render(){
 /* ---------- eventos ---------- */
 $('app').addEventListener('input', e => {
   const t = e.target;
-  if(t.id === 'local'){ S.local = t.value; }
-  else if(t.id === 'obsGeral'){ S.obs = t.value; guardar(); return; }
+  if(t.id === 'obsGeral'){ S.obs = t.value; guardar(); return; }
   else if(t.dataset.campo){ const [k, c] = t.dataset.campo.split('|'); E(k).c[c] = t.value; }
-  else if(t.dataset.just){ E(t.dataset.just).just = t.value; }
   else if(t.dataset.obs){ E(t.dataset.obs).obs = t.value; }
   else return;
   guardar(); render();
 });
 $('app').addEventListener('change', async e => {
   const t = e.target;
-  if(t.tagName === 'SELECT'){ if(t.id === 'local') S.local = t.value; else if(t.dataset.campo){ const [k, c] = t.dataset.campo.split('|'); E(k).c[c] = t.value; } guardar(); return render(); }
+  if(t.tagName === 'SELECT'){ if(t.dataset.campo){ const [k, c] = t.dataset.campo.split('|'); E(k).c[c] = t.value; } guardar(); return render(); }
   if(t.dataset.ree && t.files && t.files[0]){
     const arq = t.dataset.ree;
     try{ const r = await receberFotoRee(arq, t.files[0], !!t.dataset.gal); REE[arq] = r; }
@@ -570,11 +585,7 @@ $('app').addEventListener('click', async e => {
   const b = e.target.closest('button, img[data-zoom]'); if(!b) return;
   if(b.dataset.zoom){ $('zoomImg').src = ver(b.dataset.zoom); return $('zoom').showModal(); }
   if(b.dataset.r){ const [k, i] = b.dataset.r.split('|'), s = E(k); s.r[i] = s.r[i] === b.dataset.v ? '' : b.dataset.v; guardar(); return render(); }
-  if(b.dataset.tem){
-    const s = E(b.dataset.k); s.tem = s.tem === b.dataset.tem ? '' : b.dataset.tem;
-    if(s.tem === 'nao'){ const e2 = EQ.find(x => x.k === b.dataset.k); for(const f of e2.fotos){ const id = e2.k + '|' + f[0]; if(FOTO[id]){ soltar(id); delete FOTO[id]; await apagarFoto(id); } } }
-    guardar(); return render();
-  }
+  if(b.id === 'tentar') return buscarLista();
   if(b.id === 'reenviar') return reenviar();
   if(b.id === 'finalizar'){
     if(pendencias().length || ENVIANDO) return;
@@ -583,7 +594,7 @@ $('app').addEventListener('click', async e => {
     ENVIANDO = false;
     if(!r || !r.ok){
       ERRO_ENVIO = (r && r.erro) || 'Sem conexão com o servidor. Nada foi perdido: confira a internet e toque em Enviar de novo.';
-      if(r && r.sessao === false) setTimeout(() => location.replace('../index.html'), 2500);
+      if(r && r.sessao === false) setTimeout(sair, 2500);
       return render();
     }
     S.fim = r.data || (dataBR(new Date()) + ' ' + hora(new Date()));
@@ -599,23 +610,36 @@ $('app').addEventListener('click', async e => {
 $('zoom').addEventListener('click', () => $('zoom').close());
 
 /* ---------- início ---------- */
+async function buscarLista(){
+  CONSULTA = 'carregando'; render();
+  const r = await consultar();
+  if(r && r.sessao === false){ sair(); return; }
+  if(!r || !r.ok){ CONSULTA = 'erro'; return render(); }
+  CONSULTA = 'ok';
+  if(S.fim) return render();          /* já enviado: fica a lista do envio */
+  S.lista = { projeto: r.projeto, itens: r.itens || [], outrosLocais: r.outrosLocais || [] };
+  S.local = r.projeto ? r.projeto.parque : '';
+  /* equipamento que saiu do nome do técnico (ou do projeto): sai do rascunho e as fotos dele também */
+  const antes = ITENS.map(e => e.k);
+  montarItens(S.lista);
+  const agora = ITENS.map(e => e.k);
+  for(const k of antes) if(!agora.includes(k)){ delete S.eq[k]; for(const id of Object.keys(FOTO)) if(id.indexOf(k + '|') === 0){ soltar(id); delete FOTO[id]; await apagarFoto(id); } }
+  guardar(); await carregarFotos(); render();
+}
 (async function(){
   await abrirDB();
   try{ S = JSON.parse(localStorage.getItem(KEY) || 'null'); }catch(_){ S = null; }
-  if(!S || S.dia !== dataBR(HOJE)){ S = novo(); for(const e of EQ) for(const f of e.fotos) await apagarFoto(e.k + '|' + f[0]); guardar(); }
-  else await carregarFotos();
+  if(!S || S.dia !== dataBR(HOJE) || !('lista' in S)){
+    S = novo();
+    const chaves = await dbOp('readonly', s => s.getAllKeys());
+    for(const c of (chaves || [])) if(String(c).indexOf(SS.mat + '|') === 0) await dbOp('readwrite', s => s.delete(c));
+    guardar();
+  }
+  if(S.lista){ montarItens(S.lista); await carregarFotos(); }   /* abre já com a última lista; atualiza abaixo */
   render();
   carregarStatus();   /* resultado da avaliação / correção pendente (não espera) */
   setInterval(() => { if(situacaoPend() === 'corrigir' && !REENVIANDO && !document.querySelector('input:focus,textarea:focus')) render(); }, 60000);
-  const r = await consultar(); CONSULTANDO = false;
-  if(r && r.sessao === false){ location.replace('../index.html'); return; }
-  if(r && r.ok){
-    MEUS = (r.itens || []).map(x => ({ id: x.id, descricao: x.descricao, local: x.localizacao }));
-    LOCAIS = [...new Set(MEUS.map(x => String(x.local || '').trim()).filter(Boolean))].sort();
-    if(!S.local && LOCAIS.length === 1){ S.local = LOCAIS[0]; guardar(); }
-    if(S.local && LOCAIS.length && !LOCAIS.includes(S.local)) LOCAIS.push(S.local);
-  }
-  render();
+  await buscarLista();
 })();
 })();
 </script>

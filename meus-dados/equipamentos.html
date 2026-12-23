@@ -123,7 +123,8 @@
   .tabs{display:flex;gap:4px;border-bottom:1px solid var(--card-line);margin-bottom:12px}
   .tab-btn{flex:1;background:none;border:none;border-bottom:3px solid transparent;cursor:pointer;
     font-family:inherit;font-size:.86rem;font-weight:800;color:var(--muted);padding:10px 6px 9px;
-    display:flex;align-items:center;justify-content:center;gap:6px}
+    display:flex;align-items:center;justify-content:center;gap:6px;min-width:0;text-align:center}
+  @media (max-width:460px){ .tab-btn{font-size:.76rem;padding:10px 2px 9px;gap:3px} }   /* 4 abas (v1.13.0) cabem no celular */
   .tab-btn.ativo{color:var(--cor-forte);border-bottom-color:var(--cor)}
   .tab-badge{background:#b3261e;color:#fff;border-radius:10px;font-size:.7rem;padding:1px 7px}
 
@@ -422,13 +423,15 @@ function mostrar(r){
     +     ' <span class="tab-badge" id="extBadge" data-base="' + ext.length + '"' + (ext.length ? '' : ' hidden') + '>' + ext.length + '</span></button>'
     +   '<button type="button" class="tab-btn" data-aba="req" role="tab" aria-selected="false">Requisi\u00e7\u00f5es'
     +     ' <span class="tab-badge" id="reqBadge" hidden></span></button>'
+    +   '<button type="button" class="tab-btn" data-aba="chk" role="tab" aria-selected="false">Checklist</button>'
     + '</div>'
     + '<div id="abaEq">' + painelEquipamentos(itens) + '</div>'
     + '<div id="abaExt" hidden><div id="extLista"' + (ext.length ? '' : ' data-vazio="1"') + '>' + painelExtravio(ext) + '</div>'
     +   (r.extravioAtualizadoEm ? '<p class="ext-fonte">Lista de extravios e descontos salva em ' + esc(r.extravioAtualizadoEm) + '</p>' : '')
     +   '<div id="extApp"></div>'
     + '</div>'
-    + '<div id="abaReq" hidden><div id="reqConteudo"><div class="vazio-aba">Carregando requisi\u00e7\u00f5es\u2026</div></div></div>';
+    + '<div id="abaReq" hidden><div id="reqConteudo"><div class="vazio-aba">Carregando requisi\u00e7\u00f5es\u2026</div></div></div>'
+    + '<div id="abaChk" hidden></div>';
 }
 
 elConteudo.addEventListener('click', e => {
@@ -441,6 +444,7 @@ elConteudo.addEventListener('click', e => {
     document.getElementById('abaEq').hidden = aba !== 'eq';
     document.getElementById('abaExt').hidden = aba !== 'ext';
     const ar = document.getElementById('abaReq'); if(ar) ar.hidden = aba !== 'req';
+    abrirChecklist(aba === 'chk');
   }
   if(e.target.closest('#pdfBtn')) baixarPdf();
   const dv = e.target.closest('[data-dev]');
@@ -449,6 +453,27 @@ elConteudo.addEventListener('click', e => {
     const l = document.getElementById('devLista');
     if(l) l.hidden = !l.hidden;
   }
+});
+
+/* ---------- aba Checklist (v1.13.0) ----------
+   O checklist de Equipamentos Individuais (Checklist Almoxarifado/equipamentos-individuais.html)
+   abre aqui dentro, em modo embed: ele mesmo lista s\u00f3 os equipamentos no nome do t\u00e9cnico
+   no projeto atual e avisa a altura para o quadro crescer junto. */
+function abrirChecklist(mostrarAba){
+  const box = document.getElementById('abaChk');
+  if(!box) return;
+  box.hidden = !mostrarAba;
+  if(!mostrarAba || box.querySelector('iframe')) return;
+  const fr = document.createElement('iframe');
+  fr.src = '../Checklist Almoxarifado/equipamentos-individuais.html?embed=1';
+  fr.title = 'Checklist de Equipamentos Individuais';
+  fr.style.cssText = 'width:100%;height:640px;border:0;display:block';
+  box.appendChild(fr);
+}
+window.addEventListener('message', e => {
+  if(e.origin !== location.origin || !e.data || !e.data.ewEiAltura) return;
+  const fr = document.querySelector('#abaChk iframe');
+  if(fr) fr.style.height = Math.max(300, +e.data.ewEiAltura) + 'px';
 });
 
 /* ---------- PDF (mesmo layout do modelo do almoxarifado) ---------- */
@@ -536,6 +561,7 @@ async function consultar(){
   if(r.atualizadoEm){ elData.textContent = r.atualizadoEm; elBlocoData.hidden = false; }
   ATUAL = r;
   mostrar(r);
+  if(location.hash === '#checklist'){ const b = elConteudo.querySelector('.tab-btn[data-aba="chk"]'); if(b) b.click(); }
   carregarRequisicoes();
 }
 
