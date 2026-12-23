@@ -182,6 +182,7 @@
   @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms !important;transition-duration:.01ms !important}}
 </style>
 <script src="prazos.js" defer></script>
+<script src="sino.js" defer></script>
 </head>
 <body class="deslogado">
 
@@ -470,6 +471,7 @@ function abrirMenu(s){
   document.getElementById('sessaoNome').textContent = s.nome + ' · mat. ' + s.mat;
   pintarTela();
   if(typeof atualizarCardVeiculo === 'function') atualizarCardVeiculo();
+  if(window.SinoCampo) window.SinoCampo.iniciar();
 }
 
 document.getElementById('btnSair').addEventListener('click', ()=>{

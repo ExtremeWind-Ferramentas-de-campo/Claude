@@ -2,6 +2,14 @@
 
 ## Histórico de versões
 
+### v1.16.0 — 23/12/2026 — Sino de notificações na Ferramenta de Campo
+
+- `sino.js` (novo): sino ao lado do botão de tema, na tela inicial, em Ferramentas de Campo, em Meus Dados e no menu Checklist. Mostra quantos avisos não foram lidos; tocar no aviso marca como lido e abre a tela dele.
+- São os mesmos avisos do sino do Portal, só os endereçados à matrícula do técnico (ex.: checklist reprovado com o prazo de correção). Ler num lugar vale para o outro.
+- Confere ao abrir, ao voltar para a tela e a cada 5 minutos, nunca duas vezes no mesmo minuto. Não é notificação do celular: com o app fechado, nada aparece.
+- `sw.js`: cache `v88`.
+- Precisa do Portal v1.34.0 (`Notificacoes.gs`). Antes dele o sino fica escondido.
+
 ### v1.15.0 — 23/12/2026 — O checklist de Equipamentos Individuais segue o técnico, não o parque
 
 - A lista traz **todos** os itens no nome do técnico, em qualquer parque, separados por local (primeiro os do parque em que ele está). O campo "Projeto em que você está" continua no topo. Antes, quem mudava de parque sem transferência registrada ficava sem checklist.

@@ -17,13 +17,14 @@
    IMPORTANTE: ao atualizar arquivos do app, incremente o número do CACHE
    abaixo — é o que descarta o cache antigo e força a atualização.
    ───────────────────────────────────────────────────────────── */
-const CACHE = 'ew-site-v87';
+const CACHE = 'ew-site-v88';
 
 const CORE = [
   './',
   'index.html',                              // menu + tela de entrada
   'guard.js',                                // porteiro de sessão
   'prazos.js',                               // sinal de prazo semanal nos cartões
+  'sino.js',                                 // sino de notificações do técnico
   'ew-form.css',                             // padrão visual do RDO nos checklists e no EHS
   'ew-form.js',                              // tema + PDF no layout do RDO (sem ele o PDF não sai)
   'manifest.json',
