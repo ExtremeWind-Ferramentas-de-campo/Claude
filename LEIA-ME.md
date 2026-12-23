@@ -6,11 +6,11 @@
 
 - **Meus Equipamentos** ganha a 4ª aba **Checklist**. Ela abre o `Checklist Almoxarifado/equipamentos-individuais.html` em modo `?embed=1` (sem cabeçalho, altura automática).
   O card "Equipamentos Individuais" (Almoxarifado — Segurança) passa a abrir `meus-dados/equipamentos.html#checklist`.
-- O checklist lista **somente os equipamentos no nome do técnico no projeto em que ele está**: projeto ativo da aba SUPERVISORES (`projetoDaMatricula`) × localização do equipamento no backup do app de Movimentação ("112 - CAJUÍNA 1" = "CAJUÍNA 1").
-  Um cartão por equipamento, com as perguntas e fotos do tipo dele (cinto, trava-quedas, talabarte Y/posicionamento, kit resgate, maca, lanterna, cadeado LOTO). Itens de outros tipos (ferramentas) só aparecem listados.
+- O checklist lista **somente os itens no nome do técnico**: em projeto ativo (aba SUPERVISORES, `projetoDaMatricula`), os do parque do projeto ("112 - CAJUÍNA 1" = "CAJUÍNA 1"); **sem projeto (ex.: Escritório), todos os itens que ele tem no momento**.
+  Um cartão por item: os 8 tipos de EPI (cinto, trava-quedas, talabarte Y/posicionamento, kit resgate, maca, lanterna, cadeado LOTO) com as perguntas de sempre; qualquer outro item (notebook, rádio, capacete…) com cartão simples: conforme / não conforme / N/A + 1 foto.
   Saiu o "Não tenho / Tenho, mas não está no meu nome" e a escolha do local: o projeto vem travado.
 - Sem nenhum item (no projeto ou no nome dele): a tela explica e mostra onde os equipamentos dele estão registrados. Sem a lista do servidor o checklist não abre.
-- `ChecklistEI.gs`: nova etapa `itens`; no envio o servidor refaz a lista e recusa equipamento que não esteja no nome do técnico no projeto, e grava o parque do projeto (não o do celular). Limite de fotos 20 → 60.
+- `ChecklistEI.gs`: nova etapa `itens`; no envio o servidor refaz a lista e recusa item que não esteja na lista dele, e grava o parque do projeto ou, sem projeto, o local dos itens (nunca o do celular). Limite de fotos 20 → 60.
 - Gravação, planilha da semana, validação no Portal, correção até quarta 14:00: sem mudança.
 
 ### v1.12.1 — 23/12/2026 — Técnico volta a pedir só o carro do projeto dele
