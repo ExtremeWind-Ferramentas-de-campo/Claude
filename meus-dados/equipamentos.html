@@ -473,7 +473,7 @@ function abrirChecklist(mostrarAba){
 window.addEventListener('message', e => {
   if(e.origin !== location.origin || !e.data || !e.data.ewEiAltura) return;
   const fr = document.querySelector('#abaChk iframe');
-  if(fr) fr.style.height = Math.max(300, +e.data.ewEiAltura) + 'px';
+  if(fr) fr.style.height = Math.max(120, +e.data.ewEiAltura) + 'px';
 });
 
 /* ---------- PDF (mesmo layout do modelo do almoxarifado) ---------- */
