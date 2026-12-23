@@ -2,10 +2,14 @@
 
 ## Histórico de versões
 
-### v1.13.0 — 23/12/2026 — Checklist de Equipamentos Individuais dentro de Meus Equipamentos (PRONTO LOCAL, não publicado)
+### v1.13.0 — 23/12/2026 — Checklist de Equipamentos Individuais dentro de Meus Equipamentos (site no GitHub; Apps Script do RDO AINDA NÃO atualizado)
 
-- **Meus Equipamentos** ganha a 4ª aba **Checklist**. Ela abre o `Checklist Almoxarifado/equipamentos-individuais.html` em modo `?embed=1` (sem cabeçalho, altura automática).
+- **Meus Equipamentos** ganha a 4ª aba **Checklist**: um resumo da semana (Wnn, quantos itens no nome dele e a situação: a fazer, enviado, aprovado, reprovado, correção enviada, prazo perdido)
+  e o botão **Fazer checklist** (ou "Ver checklist" / "Corrigir fotos"), que abre `Checklist Almoxarifado/equipamentos-individuais.html` em **tela cheia**. O "‹ Voltar" de lá volta para essa aba.
   O card "Equipamentos Individuais" (Almoxarifado — Segurança) passa a abrir `meus-dados/equipamentos.html#checklist`.
+- **Enquanto o `ChecklistEI.gs` novo não for publicado:** o Apps Script no ar não conhece a etapa `itens` (responde "Semana inválida."). A página então lista **todos os itens no nome do técnico**
+  (sem filtro por projeto), pela consulta `meusEquipamentos`, e segue enviando para o Apps Script atual, que aceita até 20 fotos por envio (acima disso a página avisa e não envia).
+  Quando o `ChecklistEI.gs` novo entrar, o filtro por projeto, a conferência dos itens no servidor e o limite de 60 fotos ligam sozinhos.
 - O checklist lista **somente os itens no nome do técnico**: em projeto ativo (aba SUPERVISORES, `projetoDaMatricula`), os do parque do projeto ("112 - CAJUÍNA 1" = "CAJUÍNA 1"); **sem projeto (ex.: Escritório), todos os itens que ele tem no momento**.
   Um cartão por item: os 8 tipos de EPI (cinto, trava-quedas, talabarte Y/posicionamento, kit resgate, maca, lanterna, cadeado LOTO) com as perguntas de sempre; qualquer outro item (notebook, rádio, capacete…) com cartão simples: conforme / não conforme / N/A + 1 foto.
   Saiu o "Não tenho / Tenho, mas não está no meu nome" e a escolha do local: o projeto vem travado.

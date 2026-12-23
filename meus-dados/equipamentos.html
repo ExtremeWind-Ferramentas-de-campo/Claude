@@ -456,25 +456,62 @@ elConteudo.addEventListener('click', e => {
 });
 
 /* ---------- aba Checklist (v1.13.0) ----------
-   O checklist de Equipamentos Individuais (Checklist Almoxarifado/equipamentos-individuais.html)
-   abre aqui dentro, em modo embed: ele mesmo lista s\u00f3 os equipamentos no nome do t\u00e9cnico
-   no projeto atual e avisa a altura para o quadro crescer junto. */
-function abrirChecklist(mostrarAba){
+   Resumo da semana + bot\u00e3o "Fazer checklist", que abre o checklist de
+   Equipamentos Individuais em tela cheia (o "\u2039 Voltar" de l\u00e1 volta para c\u00e1). */
+const URL_CHECKLIST = '../Checklist Almoxarifado/equipamentos-individuais.html';
+let CHK_ST;   /* undefined = n\u00e3o consultado; null = sem resposta */
+
+/* mesma regra do checklist: a semana vai de quarta a ter\u00e7a e leva o n\u00famero ISO da quinta */
+function semanaChecklist(d){
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()), dia = x.getDay();
+  x.setDate(x.getDate() + (dia === 3 ? 1 : -((dia + 3) % 7)));
+  const t = new Date(Date.UTC(x.getFullYear(), x.getMonth(), x.getDate()));
+  t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
+  return 'W' + Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7);
+}
+function quandoChk(iso){
+  const d = new Date(iso);
+  return ['dom','seg','ter','qua','qui','sex','s\u00e1b'][d.getDay()] + ' ' + d.toLocaleDateString('pt-BR').slice(0, 5)
+    + ' ' + d.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'});
+}
+/* [texto, cor] da situa\u00e7\u00e3o desta semana, pela resposta da etapa "status" */
+function situacaoChk(st, sem){
+  if(st === undefined) return ['Consultando\u2026', 'var(--muted)'];
+  if(st === null) return ['N\u00e3o consegui consultar a situa\u00e7\u00e3o agora.', 'var(--muted)'];
+  const e = st.envio, d = st.decisao, agora = new Date();
+  if(!e || e.sem !== sem) return ['A fazer: envie at\u00e9 segunda-feira.', '#b45309'];
+  if(!d) return ['Enviado em ' + e.data + '. O Almoxarifado confere at\u00e9 ' + quandoChk(st.prazoAvaliacao) + '.', 'var(--cor-forte)'];
+  if(d.status === 'APROVADO') return ['\u2713 Aprovado pelo Almoxarifado. B\u00f4nus da semana mantido.', 'var(--cor-forte)'];
+  if(st.reenvio) return ['Corre\u00e7\u00e3o enviada. O Almoxarifado vai conferir.', 'var(--cor-forte)'];
+  if(d.prazoPerdido || agora > new Date(st.prazoCorrecao)) return ['Prazo perdido: voc\u00ea perdeu o prazo de envio e o b\u00f4nus desta semana.', '#b91c1c'];
+  return ['\u26a0 Reprovado: corrija as fotos recusadas at\u00e9 ' + quandoChk(st.prazoCorrecao) + '.', '#b91c1c'];
+}
+function painelChecklist(){
+  const sem = semanaChecklist(new Date()), n = ATUAL && ATUAL.itens ? ATUAL.itens.length : 0;
+  const [txt, cor] = situacaoChk(CHK_ST, sem);
+  const feito = CHK_ST && CHK_ST.envio && CHK_ST.envio.sem === sem;
+  const rotulo = !feito ? 'Fazer checklist' : (cor === '#b91c1c' && txt.charAt(0) === '\u26a0' ? 'Corrigir fotos' : 'Ver checklist');
+  return '<div style="background:var(--card);border:1px solid var(--card-line);border-radius:12px;padding:16px;margin-top:4px">'
+    + '<div style="font-weight:800;font-size:1rem">Checklist de Equipamentos Individuais \u00b7 ' + esc(sem) + '</div>'
+    + '<div style="color:var(--muted);font-size:.86rem;margin-top:4px">' + n + ' ' + (n === 1 ? 'item' : 'itens') + ' no seu nome</div>'
+    + '<div style="font-weight:700;margin-top:10px;color:' + cor + '">' + esc(txt) + '</div>'
+    + '<a href="' + URL_CHECKLIST + '" style="display:flex;justify-content:center;align-items:center;gap:8px;margin-top:14px;'
+    +   'background:var(--cor);color:#fff;border-radius:10px;padding:12px;font-weight:800;text-decoration:none">'
+    +   '<i class="fas fa-clipboard-check"></i> ' + rotulo + '</a>'
+    + '</div>';
+}
+async function abrirChecklist(mostrarAba){
   const box = document.getElementById('abaChk');
   if(!box) return;
   box.hidden = !mostrarAba;
-  if(!mostrarAba || box.querySelector('iframe')) return;
-  const fr = document.createElement('iframe');
-  fr.src = '../Checklist Almoxarifado/equipamentos-individuais.html?embed=1';
-  fr.title = 'Checklist de Equipamentos Individuais';
-  fr.style.cssText = 'width:100%;height:640px;border:0;display:block';
-  box.appendChild(fr);
+  if(!mostrarAba) return;
+  box.innerHTML = painelChecklist();
+  if(CHK_ST !== undefined) return;
+  const ss = sessao();
+  const r = ss ? await chamarPost({ acao: 'checklistEI', etapa: 'status', token: ss.token }) : null;
+  CHK_ST = r && r.ok ? r : null;
+  box.innerHTML = painelChecklist();
 }
-window.addEventListener('message', e => {
-  if(e.origin !== location.origin || !e.data || !e.data.ewEiAltura) return;
-  const fr = document.querySelector('#abaChk iframe');
-  if(fr) fr.style.height = Math.max(120, +e.data.ewEiAltura) + 'px';
-});
 
 /* ---------- PDF (mesmo layout do modelo do almoxarifado) ---------- */
 function pdfStatus(msg, erro){

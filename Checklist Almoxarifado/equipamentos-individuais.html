@@ -94,12 +94,11 @@
   dialog{border:0;border-radius:14px;padding:0;max-width:94vw;background:#000}dialog img{display:block;max-width:94vw;max-height:84vh}
   dialog::backdrop{background:rgba(0,0,0,.7)}
   footer{text-align:center;font-size:12px;color:var(--mut);margin-top:16px}
-  body.embed header,body.embed footer{display:none}body.embed .wrap{padding-top:0}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header><a href="almoxarifado-seguranca.html">‹ Voltar</a><h1>Equipamentos Individuais<br><small style="font-size:13px;font-weight:600">Trabalhos internos e plataforma — EPI do técnico</small></h1></header>
+  <header><a href="../meus-dados/equipamentos.html#checklist">‹ Voltar</a><h1>Equipamentos Individuais<br><small style="font-size:13px;font-weight:600">Trabalhos internos e plataforma — EPI do técnico</small></h1></header>
   <div id="app"><div class="panel estado">Carregando…</div></div>
   <footer>Extreme Wind Blade Services</footer>
 </div>
@@ -119,17 +118,8 @@ function sessao(){
   try{ const s = JSON.parse(localStorage.getItem('ew_sessao') || 'null'); return (s && s.token && s.exp > Date.now()) ? s : null; }catch(_){ return null; }
 }
 const SS = sessao();
-/* v1.13.0: aberta dentro de Meus Equipamentos (aba Checklist) com ?embed=1 */
-const EMBED = /[?&]embed=1\b/.test(location.search);
-const sair = () => (EMBED ? window.top : window).location.replace('../index.html');
+const sair = () => location.replace('../index.html');
 if(!SS){ sair(); return; }
-if(EMBED){
-  document.body.classList.add('embed');
-  /* a aba de Meus Equipamentos ajusta a altura do quadro pela mensagem */
-  const W = document.querySelector('.wrap');
-  const avisar = () => { try{ parent.postMessage({ ewEiAltura: Math.ceil(W.getBoundingClientRect().height) + 8 }, location.origin); }catch(_){} };
-  try{ new ResizeObserver(avisar).observe(W); }catch(_){ setInterval(avisar, 1000); }
-}
 
 /* Semana do relatório: a janela vai de quarta a terça e leva o número ISO da
    quinta-feira dela (igual ao RELATÓRIO CHECK LIST: W50 = 10/12 a 15/12). */
@@ -210,9 +200,23 @@ function ver(id){
 function soltar(id){ if(VER[id]){ URL.revokeObjectURL(VER[id]); delete VER[id]; } }
 
 /* ---------- equipamentos do técnico no projeto atual (só leitura) ---------- */
+/* Limite de fotos do servidor: 60 no Apps Script novo; 20 no que ainda está no ar (v64). */
+let LIMITE_FOTOS = 60;
 async function consultar(){
-  try{ const res = await fetch(ENDPOINT, {method:'POST', body: JSON.stringify({acao:'checklistEI', etapa:'itens', token: SS.token})}); return await res.json(); }
-  catch(_){ return null; }
+  const r = await postar({ acao: 'checklistEI', etapa: 'itens', token: SS.token });
+  /* O Apps Script v64 ainda não conhece a etapa "itens" e responde "Semana inválida.".
+     Enquanto ele não for atualizado, lista todos os itens no nome do técnico
+     (sem filtro por projeto), pela mesma consulta de Meus Equipamentos. */
+  if(r && r.ok === false && r.erro === 'Semana inválida.') return itensSemFiltro();
+  return r;
+}
+async function itensSemFiltro(){
+  const r = await postar({ acao: 'meusEquipamentos', token: SS.token });
+  if(!r || !r.ok) return r;
+  LIMITE_FOTOS = 20;
+  const itens = (r.itens || []).map(x => ({ chave: (x.id || x.descricao) + '|' + x.localizacao, id: x.id, descricao: x.descricao, qtd: x.qtd, local: x.localizacao }));
+  const locais = [...new Set(itens.map(x => String(x.local || '').trim()).filter(Boolean))];
+  return { ok: true, projeto: null, itens, locais, outrosLocais: [], semFiltro: true };
 }
 function semAcento(s){ return String(s || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
 /* lista = { projeto:{parque,cliente,supervisor}|null, itens:[{chave,id,descricao,qtd,local}], outrosLocais } */
@@ -493,6 +497,8 @@ async function enviar(){
     };
     e.fotos.forEach(f => { const id = e.k + '|' + f[0]; if(FOTO[id]) fotos.push({ titulo: f[1], dataUrl: FOTO[id].url }); });
   });
+  if(fotos.length > LIMITE_FOTOS)
+    return { ok: false, erro: 'São ' + fotos.length + ' fotos e o servidor aceita até ' + LIMITE_FOTOS + ' por envio por enquanto. Avise o Almoxarifado.' };
   /* itens = chaves conferidas no servidor: só passa o que está no nome do técnico no projeto atual */
   const corpo = { acao: 'checklistEI', token: SS.token, envio: {
     sem: S.sem, local: S.local, equipamentoNC: L.eq, checklist: L.chk, observacoes: L.obs,
@@ -526,10 +532,10 @@ function render(){
     + '<div><span class="lbl">Nome completo</span><div class="fixo">' + cadeado + esc(SS.nome) + ' · mat. ' + esc(SS.mat) + '</div></div>'
     + '<div><span class="lbl">Data · semana do relatório</span><div class="fixo">' + cadeado + esc(S.dia) + ' · ' + esc(S.sem) + '</div></div>'
     + (proj ? '<div class="full"><span class="lbl">Projeto em que você está</span><div class="fixo">' + cadeado + esc(S.local) + (proj.cliente ? ' · ' + esc(proj.cliente) : '') + '</div></div>'
-            : '<div class="full"><span class="lbl">Sem projeto ativo · itens em</span><div class="fixo">' + cadeado + esc(S.local) + '</div></div>')
+            : '<div class="full"><span class="lbl">' + (lista.semFiltro ? 'Todos os itens no seu nome · em' : 'Sem projeto ativo · itens em') + '</span><div class="fixo">' + cadeado + esc(S.local) + '</div></div>')
     + '</div>'
     + '<div class="trava"><span class="n">5</span><span>Nome vem do login, data e semana são as de hoje. A lista mostra <b>só</b> os itens no seu nome'
-    + (proj ? ' neste projeto (escala, aba SUPERVISORES).' : ' (você não está em projeto ativo hoje).') + '</span></div>'
+    + (proj ? ' neste projeto (escala, aba SUPERVISORES).' : (lista.semFiltro ? ' (todos os locais).' : ' (você não está em projeto ativo hoje).')) + '</span></div>'
     + '<div class="trava"><span class="n">1</span><span>Foto só de hoje · <b>2</b> carimbo na foto · <b>3</b> mesma foto em dois itens ou igual à do envio anterior é barrada · <b>4</b> foto tremida ou preta é barrada.</span></div>'
     + '<div style="margin-top:10px"><div class="prog"><span>' + prontos + ' de ' + total + ' equipamentos prontos</span>' + (trav ? '<span class="chip">' + cadeado + ' Finalizado</span>' : '') + '</div><div class="barra"><i style="width:' + (total ? Math.round(100 * prontos / total) : 0) + '%"></i></div></div>'
     + (!trav && CONSULTA === 'carregando' ? '<div class="msg info">Conferindo a lista do almoxarifado…</div>' : '')
@@ -618,7 +624,7 @@ async function buscarLista(){
   if(!r || !r.ok){ CONSULTA = 'erro'; return render(); }
   CONSULTA = 'ok';
   if(S.fim) return render();          /* já enviado: fica a lista do envio */
-  S.lista = { projeto: r.projeto, itens: r.itens || [], outrosLocais: r.outrosLocais || [] };
+  S.lista = { projeto: r.projeto, itens: r.itens || [], outrosLocais: r.outrosLocais || [], semFiltro: !!r.semFiltro };
   S.local = r.projeto ? r.projeto.parque : (r.locais || []).join(' / ');
   /* equipamento que saiu do nome do técnico (ou do projeto): sai do rascunho e as fotos dele também */
   const antes = ITENS.map(e => e.k);
