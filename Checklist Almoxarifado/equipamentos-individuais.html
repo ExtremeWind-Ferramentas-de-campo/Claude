@@ -176,13 +176,15 @@ const EQ = [
     campos:[], perg:[['As partes móveis estão funcionando corretamente?','CONFORME'],['O funcionamento está de acordo com o fabricante?','CONFORME'],['O equipamento está apto para trabalhar?','CONFORME']],
     fotos:[['eq','Foto do cadeado LOTO + plaquinha']] }
 ];
+/* v1.13.0: item no nome do técnico que não é de nenhum dos 8 tipos acima
+   (notebook, rádio, capacete, corda…): cartão simples com o nome do próprio item. */
+const GEN = { k:'item', op:CNA, campos:[], perg:[['O item está em bom estado e apto para uso?','CONFORME']], fotos:[['eq','Foto do item']] };
 
 /* ---------- estado ---------- */
 const KEY = 'ew_ei_' + SS.mat, KEY_ANT = 'ew_ei_ant_' + SS.mat;
-/* v1.13.0: ITENS = um cartão por equipamento no nome do técnico, no parque do
-   projeto atual dele (ação checklistEI/etapa itens). Equipamento que não é de
-   nenhum dos 8 tipos do checklist (ferramenta etc.) fica em OUTROS, só listado. */
-let S = null, ITENS = [], OUTROS = [], CONSULTA = 'carregando';   /* 'carregando' | 'ok' | 'erro' */
+/* v1.13.0: ITENS = um cartão por item no nome do técnico (ação checklistEI/etapa
+   itens): os do parque do projeto atual dele ou, sem projeto, todos os que ele tem. */
+let S = null, ITENS = [], CONSULTA = 'carregando';   /* 'carregando' | 'ok' | 'erro' */
 const FOTO = {};    /* 'k|f' -> {url, hash, info, aviso} */
 const VER = {};     /* 'k|f' -> blob: para exibir */
 let ERR = {};
@@ -215,11 +217,10 @@ async function consultar(){
 function semAcento(s){ return String(s || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
 /* lista = { projeto:{parque,cliente,supervisor}|null, itens:[{chave,id,descricao,qtd,local}], outrosLocais } */
 function montarItens(lista){
-  ITENS = []; OUTROS = [];
+  ITENS = [];
   ((lista && lista.itens) || []).forEach((x, i) => {
-    const t = EQ.find(e => e.acha.test(semAcento(x.descricao)));
-    if(!t){ OUTROS.push(x); return; }
-    const k = t.k + '_' + (String(x.id || '').replace(/[^A-Za-z0-9]/g, '') || 'd' + i);
+    const t = EQ.find(e => e.acha.test(semAcento(x.descricao))) || Object.assign({}, GEN, { nome: String(x.descricao || 'Item').trim() });
+    const k = t.k + '_' + (String(x.id || '').replace(/[^A-Za-z0-9]/g, '') || 'd') + '_' + i;
     const ref = (x.id ? 'ID ' + x.id : x.descricao);
     ITENS.push(Object.assign({}, t, { k, tipo: t.k, item: x, ref,
       fotos: t.fotos.map(f => [f[0], f[1] + ' (' + ref + ')']) }));
@@ -511,13 +512,12 @@ function render(){
       : '<div class="panel"><div class="msg erro" style="margin-top:0">Não consegui consultar seus equipamentos agora. O checklist só abre com a lista do almoxarifado.</div><button type="button" class="btn pri" id="tentar" style="width:100%;margin-top:10px">Tentar de novo</button></div>');
     return;
   }
-  if(!trav && (!proj || !ITENS.length)){
+  if(!trav && !ITENS.length){
     const locs = ((lista && lista.outrosLocais) || []).map(l => esc(l.local) + ' (' + l.qtd + ')').join(' · ');
     $('app').innerHTML = painelPend() + '<div class="panel"><div class="msg aviso" style="margin-top:0">'
-      + (!proj ? '<b>Você não está em nenhum projeto ativo hoje.</b> O checklist lista só os equipamentos no seu nome no projeto em que você está. Fale com o seu supervisor.'
-               : '<b>Nenhum equipamento individual no seu nome no projeto ' + esc(proj.parque) + '.</b> Se você está com equipamento aqui, peça ao Almoxarifado para transferir para o seu nome neste parque.')
+      + (!proj ? '<b>Não há nenhum item no seu nome no almoxarifado.</b> Se você está com algum equipamento, fale com o Almoxarifado.'
+               : '<b>Nenhum item no seu nome no projeto ' + esc(proj.parque) + '.</b> Se você está com equipamento aqui, peça ao Almoxarifado para transferir para o seu nome neste parque.')
       + '</div>' + (locs ? '<div class="eq-meta" style="margin-top:8px">Seus equipamentos estão registrados em: ' + locs + '</div>' : '')
-      + (OUTROS.length ? '<div class="eq-meta" style="margin-top:8px">Outros itens no seu nome neste projeto (não entram neste checklist): ' + OUTROS.map(o => esc(o.descricao)).join(' · ') + '</div>' : '')
       + '</div>';
     return;
   }
@@ -525,13 +525,14 @@ function render(){
   let h = painelPend() + '<section class="panel"><div class="grid2">'
     + '<div><span class="lbl">Nome completo</span><div class="fixo">' + cadeado + esc(SS.nome) + ' · mat. ' + esc(SS.mat) + '</div></div>'
     + '<div><span class="lbl">Data · semana do relatório</span><div class="fixo">' + cadeado + esc(S.dia) + ' · ' + esc(S.sem) + '</div></div>'
-    + '<div class="full"><span class="lbl">Projeto em que você está</span><div class="fixo">' + cadeado + esc(S.local) + (proj && proj.cliente ? ' · ' + esc(proj.cliente) : '') + '</div></div>'
+    + (proj ? '<div class="full"><span class="lbl">Projeto em que você está</span><div class="fixo">' + cadeado + esc(S.local) + (proj.cliente ? ' · ' + esc(proj.cliente) : '') + '</div></div>'
+            : '<div class="full"><span class="lbl">Sem projeto ativo · itens em</span><div class="fixo">' + cadeado + esc(S.local) + '</div></div>')
     + '</div>'
-    + '<div class="trava"><span class="n">5</span><span>Nome vem do login, data e semana são as de hoje. O projeto vem da escala (aba SUPERVISORES) e a lista mostra <b>só</b> os equipamentos no seu nome neste projeto.</span></div>'
+    + '<div class="trava"><span class="n">5</span><span>Nome vem do login, data e semana são as de hoje. A lista mostra <b>só</b> os itens no seu nome'
+    + (proj ? ' neste projeto (escala, aba SUPERVISORES).' : ' (você não está em projeto ativo hoje).') + '</span></div>'
     + '<div class="trava"><span class="n">1</span><span>Foto só de hoje · <b>2</b> carimbo na foto · <b>3</b> mesma foto em dois itens ou igual à do envio anterior é barrada · <b>4</b> foto tremida ou preta é barrada.</span></div>'
     + '<div style="margin-top:10px"><div class="prog"><span>' + prontos + ' de ' + total + ' equipamentos prontos</span>' + (trav ? '<span class="chip">' + cadeado + ' Finalizado</span>' : '') + '</div><div class="barra"><i style="width:' + (total ? Math.round(100 * prontos / total) : 0) + '%"></i></div></div>'
     + (!trav && CONSULTA === 'carregando' ? '<div class="msg info">Conferindo a lista do almoxarifado…</div>' : '')
-    + (!trav && OUTROS.length ? '<div class="eq-meta" style="margin-top:8px">Outros itens no seu nome neste projeto (não entram neste checklist): ' + OUTROS.map(o => esc(o.descricao)).join(' · ') + '</div>' : '')
     + '</section>';
   if(trav){
     const L = linhaRelatorio();
@@ -618,7 +619,7 @@ async function buscarLista(){
   CONSULTA = 'ok';
   if(S.fim) return render();          /* já enviado: fica a lista do envio */
   S.lista = { projeto: r.projeto, itens: r.itens || [], outrosLocais: r.outrosLocais || [] };
-  S.local = r.projeto ? r.projeto.parque : '';
+  S.local = r.projeto ? r.projeto.parque : (r.locais || []).join(' / ');
   /* equipamento que saiu do nome do técnico (ou do projeto): sai do rascunho e as fotos dele também */
   const antes = ITENS.map(e => e.k);
   montarItens(S.lista);

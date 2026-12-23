@@ -26,7 +26,7 @@
 
 var EI_PASTA_PADRAO = 'id:zJii0PvESPAAAAAAAAlhUg';     /* 6 - PENDENCIA DE CHECKLIST */
 var EI_SUBPASTA = 'EQUIPAMENTOS INDIVIDUAIS (APP)';
-var EI_MAX_FOTOS = 40;   /* v1.13.0: 1 a 2 fotos por equipamento do técnico */
+var EI_MAX_FOTOS = 60;   /* v1.13.0: 1 a 2 fotos por equipamento no nome do técnico */
 var EI_MAX_FOTO_BYTES = 2500000;
 
 function checklistEI(dados) {
@@ -40,19 +40,20 @@ function checklistEI(dados) {
   var d = dados.envio || {};
   var sem = String(d.sem || '');
   if (!/^W\d{1,2}$/.test(sem)) return { ok: false, erro: 'Semana inválida.' };
-  /* v1.13.0: só os equipamentos no nome do técnico, no parque do projeto atual dele.
-     O parque vem do servidor (aba SUPERVISORES), não do celular. */
+  /* v1.13.0: só os equipamentos no nome do técnico: no parque do projeto atual dele (aba
+     SUPERVISORES) ou, sem projeto, todos os que estão no nome dele. O local vem do servidor. */
   var lista = eiItensDoProjeto_(dados, s);
   if (!lista.ok) return lista;
-  if (!lista.projeto) return { ok: false, erro: 'Você não está em nenhum projeto ativo. Fale com o seu supervisor.' };
+  if (!lista.itens.length) return { ok: false, erro: 'Nenhum equipamento no seu nome para conferir.' };
   var permitidos = {};
   lista.itens.forEach(function (x) { permitidos[x.chave] = 1; });
   var enviados = d.itens || [];
   if (!enviados.length) return { ok: false, erro: 'Nenhum equipamento no envio.' };
   for (var ix = 0; ix < enviados.length; ix++) {
-    if (!permitidos[String(enviados[ix])]) return { ok: false, erro: 'Um dos equipamentos não está mais no seu nome no projeto ' + lista.projeto.parque + '. Recarregue a tela.' };
+    if (!permitidos[String(enviados[ix])]) return { ok: false, erro: 'Um dos equipamentos não está mais no seu nome' + (lista.projeto ? ' no projeto ' + lista.projeto.parque : '') + '. Recarregue a tela.' };
   }
-  d.local = lista.projeto.parque;
+  /* parque do projeto; sem projeto, os locais dos itens (ex.: ESCRITÓRIO) */
+  d.local = lista.projeto ? lista.projeto.parque : lista.locais.join(' / ');
   var fotos = d.fotos || [];
   if (!fotos.length || fotos.length > EI_MAX_FOTOS) return { ok: false, erro: 'Quantidade de fotos inválida.' };
 
@@ -392,7 +393,8 @@ function eiItensDoProjeto_(dados, s) {
   var itens = [];
   todos.forEach(function (x) {
     var loc = String(x.localizacao || '').trim();
-    if (proj && eiLocalBate_(loc, proj.parque)) {
+    /* em projeto: só o que está no parque do projeto; sem projeto (escritório etc.): tudo o que está no nome dele */
+    if (!proj || eiLocalBate_(loc, proj.parque)) {
       itens.push({ chave: eiChaveItem_(x), id: String(x.id || ''), descricao: String(x.descricao || ''),
                    qtd: x.qtd || 1, local: loc, saida: x.dataSaida || '' });
     } else if (loc) fora[loc] = (fora[loc] || 0) + 1;
@@ -401,6 +403,7 @@ function eiItensDoProjeto_(dados, s) {
     ok: true,
     projeto: proj ? { parque: proj.parque, cliente: proj.cliente, supervisor: proj.supervisor } : null,
     itens: itens,
+    locais: itens.map(function (x) { return x.local || 'SEM LOCAL'; }).filter(function (l, i, a) { return a.indexOf(l) === i; }),
     /* só para explicar ao técnico por que algo não aparece */
     outrosLocais: Object.keys(fora).map(function (l) { return { local: l, qtd: fora[l] }; }),
     atualizadoEm: r.atualizadoEm || ''
