@@ -2,6 +2,21 @@
 
 ## Histórico de versões
 
+### v1.11.0 — 23/12/2026 — Controle de Frota (administrativo), horário 06:00–18:00 e aviso de 15 min
+
+- **Nova tela `controle-frota/index.html` + card "Controle de Frota"** no menu, **só para quem tem cargo ADMINISTRATIVO na Mini Master**.
+  Mostra **todos os carros da Getrak** (inclusive México), com bloqueado/desbloqueado, ignição, condutor, projeto e o último comando, e
+  permite **bloquear/desbloquear** um carro ou vários de uma vez. Também lista os **pedidos feitos fora do horário** para a administração
+  liberar com um toque. O portal só PEDE: o Apps Script grava na aba `COMANDOS_FROTA` e o bot executa na Getrak (em até ~1 min).
+  Quem manda esconder o card é o servidor (`veiculoAdminStatus`); a trava de verdade é no Apps Script (`veiculoAdmin*` recusam quem não é administrativo).
+- **Solicitação de Veículo:** o técnico libera sozinho **das 06:00 às 18:00** (hora local do veículo — México = hora do México) e pode escolher
+  o carro de **qualquer projeto ativo** (os do projeto dele vêm primeiro). Fora desse horário o pedido vai ao grupo e **só a administração libera**.
+- **Aviso depois da solicitação:** "a liberação pode demorar até 15 minutos".
+- **Backend:** `SolicitacaoVeiculo.gs` ganhou `veiculoAdminStatus/Lista/Comando` (portal) e `veiculoEstado/CmdFila/CmdAtualizar` (só o bot, com segredo);
+  abas novas `COMANDOS_FROTA` e `ESTADO_FROTA` na planilha própria. Coluna de cargo da Mini Master: `MASTER_COL_CARGO` (opcional) se o cabeçalho não for "Cargo"/"Função".
+- **Ordem para publicar:** Apps Script (nova versão da implantação) → bot → GitHub. Com o servidor antigo o card nem aparece e a Solicitação continua funcionando.
+- `CACHE` do `sw.js` subiu para v86.
+
 ### v1.10.0 — 22/12/2026 — Solicitação de Veículo (card TRAVADO, tudo engatilhado)
 
 - **Card novo "Solicitação de Veículo"** no menu *Ferramentas de Campo*, **cinza e sem link ("Em breve")**.
