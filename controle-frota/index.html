@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<script src="../guard.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://script.google.com https://script.googleusercontent.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'">
+<meta name="theme-color" content="#26374F">
+<title>Controle de Frota | Extreme Wind</title>
+<!--
+  CONTROLE DE FROTA — só para o pessoal ADMINISTRATIVO (23/12/2026)
+  Quem tem cargo "administrativo" na mini master vê todos os carros da Getrak e bloqueia/desbloqueia por aqui.
+  O portal só PEDE: o Apps Script grava o comando (aba COMANDOS_FROTA) e o bot do WhatsApp executa na Getrak
+  (normalmente em menos de 1 minuto) e avisa o grupo. Quem não é administrativo recebe "acesso restrito" do servidor —
+  esconder o card no menu é só conforto; a trava de verdade é no servidor (veiculoAdmin*).
+  Backend: EW-Apps-Script-RDO/SolicitacaoVeiculo.gs (ações veiculoAdminStatus / veiculoAdminLista / veiculoAdminComando).
+-->
+<script>try{var t=localStorage.getItem("ew_tema");if(!t&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches)t="escuro";document.documentElement.setAttribute("data-tema",t==="escuro"?"escuro":"claro")}catch(e){}</script>
+<link rel="stylesheet" href="../ew-form.css">
+<style>
+  body{padding-bottom:96px}
+  .cf-bloco{background:var(--branco);border:1px solid var(--azul-borda);border-radius:var(--radius);padding:16px 14px;margin-bottom:14px}
+  .cf-bloco h2{margin:0 0 6px;font-size:17px;color:var(--azul-escuro)}
+  .cf-sub{margin:0 0 12px;font-size:13px;color:var(--muted)}
+  .cf-msg{display:none;margin:0 0 12px;padding:11px 13px;border-radius:10px;font-size:14px;line-height:1.4}
+  .cf-msg.on{display:block}
+  .cf-msg.ruim{background:rgba(192,57,43,.10);border:1px solid var(--erro);color:var(--erro)}
+  .cf-msg.bom{background:rgba(15,110,79,.10);border:1px solid #0F6E4F;color:#0F6E4F}
+  .cf-msg.aviso{background:rgba(194,106,18,.12);border:1px solid #c26a12;color:#8a4a0b}
+  html[data-tema="escuro"] .cf-msg.bom{color:#6fd3ae;border-color:#6fd3ae}
+  html[data-tema="escuro"] .cf-msg.aviso{color:#f0b46a;border-color:#f0b46a}
+  .cf-gira{display:inline-block;width:16px;height:16px;border:2px solid var(--azul-borda);border-top-color:var(--azul);border-radius:50%;animation:cfgira .8s linear infinite;vertical-align:-3px;margin-right:8px}
+  @keyframes cfgira{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){.cf-gira{animation:none}}
+
+  .cf-topo{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 10px}
+  .cf-topo input[type=search]{flex:1;min-width:160px;box-sizing:border-box;padding:11px;font-size:16px;border:1px solid var(--azul-borda);border-radius:10px;background:var(--branco);color:var(--texto);font-family:inherit}
+  .cf-bt{border:1px solid var(--azul);background:var(--azul);color:#fff;border-radius:10px;padding:11px 14px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit}
+  .cf-bt:disabled{opacity:.45;cursor:not-allowed}
+  .cf-bt.sec{background:transparent;color:var(--azul)}
+  .cf-bt.bloq{background:#a3281b;border-color:#a3281b}
+  .cf-bt.desb{background:#0F6E4F;border-color:#0F6E4F}
+  html[data-tema="escuro"] .cf-bt{color:#0F1724}
+  html[data-tema="escuro"] .cf-bt.sec{color:var(--azul)}
+  .cf-chips{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+  .cf-chipf{border:1px solid var(--azul-borda);background:var(--branco);color:var(--texto);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
+  .cf-chipf.on{background:var(--azul);border-color:var(--azul);color:#fff}
+  html[data-tema="escuro"] .cf-chipf.on{color:#0F1724}
+  .cf-grupo{margin:16px 0 8px;padding:6px 10px;border-radius:8px;background:var(--azul-fundo);color:var(--azul-escuro);font-weight:800;font-size:13px;display:flex;justify-content:space-between}
+  .cf-lista{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+  .cf-car{border:1px solid var(--azul-borda);border-radius:12px;padding:10px 12px;background:var(--branco);display:grid;gap:8px}
+  .cf-lin1{display:flex;gap:10px;align-items:flex-start}
+  .cf-lin1 input[type=checkbox]{width:22px;height:22px;flex:0 0 auto;margin-top:2px}
+  .cf-pl{font-weight:800;font-size:17px;color:var(--azul-escuro)}
+  .cf-cd{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+  .cf-chip{display:inline-block;font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;margin:4px 6px 0 0;background:var(--azul-borda);color:var(--azul-escuro)}
+  .cf-chip.bloq{background:#fbdcd8;color:#a3281b}
+  .cf-chip.desb{background:#d9f1e6;color:#0F6E4F}
+  .cf-chip.aviso{background:#fdeccf;color:#8a4a0b}
+  .cf-ult{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+  .cf-acoes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .cf-ped{border:1px solid #c26a12;border-radius:12px;padding:10px 12px;background:rgba(194,106,18,.08);display:grid;gap:6px}
+  .cf-ped b{font-size:15px}
+  .cf-barra{position:fixed;left:0;right:0;bottom:0;z-index:50;background:var(--branco);border-top:2px solid var(--azul);padding:10px 12px;display:none;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  .cf-barra.on{display:flex}
+  .cf-barra .qtd{font-weight:700;font-size:14px}
+  .cf-barra .bts{display:flex;gap:8px}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="topo">
+  <a class="voltar" href="../index.html#ferramentas" title="Voltar" aria-label="Voltar">&#8592;</a>
+  <img class="ew-logo" src="../logo-ew.png" alt="Extreme Wind Blade Services">
+  <div><h1>Controle de Frota</h1><p id="tSub">Bloqueio e desbloqueio dos veículos</p></div>
+  <div class="ew-acoes"><button type="button" class="ew-tema" id="ewTema" title="Alternar tema">&#127769;</button></div>
+</div>
+
+<main class="folha">
+  <div class="cf-msg" id="msg" role="status" aria-live="polite"></div>
+
+  <section class="cf-bloco" id="vCarregando"><span class="cf-gira" aria-hidden="true"></span>Carregando os veículos…</section>
+
+  <section class="cf-bloco" id="vAviso" hidden>
+    <h2 id="avisoTit">Indisponível</h2>
+    <p class="cf-sub" id="avisoTxt"></p>
+    <div class="cf-acoes"><a class="cf-bt sec" href="../index.html#ferramentas" style="text-align:center;text-decoration:none">Voltar ao menu</a><button type="button" class="cf-bt" id="btRecarregar">Tentar de novo</button></div>
+  </section>
+
+  <div id="vPainel" hidden>
+    <section class="cf-bloco" id="vPedidos" hidden>
+      <h2>Pedidos aguardando a administração</h2>
+      <p class="cf-sub">Feitos pelos técnicos fora do horário (06:00 às 18:00). Toque em <b>Liberar</b> para desbloquear o carro agora.</p>
+      <ul class="cf-lista" id="listaPedidos"></ul>
+    </section>
+
+    <section class="cf-bloco">
+      <h2>Veículos da Getrak</h2>
+      <p class="cf-sub" id="estadoEm">—</p>
+      <div class="cf-topo">
+        <input type="search" id="busca" placeholder="Buscar placa, projeto ou condutor" autocomplete="off">
+        <button type="button" class="cf-bt sec" id="btAtualizar">Atualizar</button>
+      </div>
+      <div class="cf-chips" id="filtros"></div>
+      <div id="listaVeic"></div>
+    </section>
+  </div>
+</main>
+
+<div class="cf-barra" id="barra">
+  <span class="qtd" id="qtd">0 selecionado(s)</span>
+  <span class="bts">
+    <button type="button" class="cf-bt sec" id="btLimpar">Limpar</button>
+    <button type="button" class="cf-bt bloq" id="btBloqSel">🔒 Bloquear</button>
+    <button type="button" class="cf-bt desb" id="btDesbSel">🔓 Desbloquear</button>
+  </span>
+</div>
+
+<script>
+'use strict';
+/* Mesmo Apps Script do login e do RDO. Se trocar o endereço lá, troque aqui. */
+const ENDPOINT = "https://script.google.com/macros/s/AKfycbxoOpV339g76UpYa7sO28C6lS99TAz7po2c0dNAk0i1X1HgsyKC_KXIuuBAS7qbBzLG/exec";
+
+const $ = id => document.getElementById(id);
+function esc(t){ return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+/* ---------------- tema (mesma chave do RDO) ---------------- */
+(function(){
+  const b = $('ewTema');
+  function pinta(){ b.innerHTML = document.documentElement.getAttribute('data-tema') === 'escuro' ? '&#9728;&#65039;' : '&#127769;'; }
+  pinta();
+  b.addEventListener('click', ()=>{
+    const novo = document.documentElement.getAttribute('data-tema') === 'escuro' ? 'claro' : 'escuro';
+    document.documentElement.setAttribute('data-tema', novo);
+    try{ localStorage.setItem('ew_tema', novo); }catch(_){}
+    pinta();
+  });
+})();
+
+/* ---------------- sessão (o guard.js já barrou quem não tem) ---------------- */
+function sessao(){
+  try{
+    const s = JSON.parse(localStorage.getItem('ew_sessao') || 'null');
+    if(!s || !s.token || !s.exp || s.exp <= Date.now()) return null;
+    return s;
+  }catch(_){ return null; }
+}
+const S = sessao() || {};
+function sessaoCaiu(){
+  try{ localStorage.removeItem('ew_sessao'); }catch(_){}
+  location.replace('../index.html');
+}
+
+/* ---------------- servidor: POST e, se o navegador barrar, JSONP ---------------- */
+function jsonp(params){
+  return new Promise(resolve=>{
+    const cb = '__cfCb' + Date.now() + Math.floor(Math.random()*1000);
+    let pronto = false;
+    window[cb] = j => { pronto = true; resolve(j); try{ delete window[cb]; }catch(_){ window[cb] = null; } };
+    let qs = 'callback=' + cb;
+    Object.keys(params).forEach(k => { if(params[k] != null) qs += '&' + k + '=' + encodeURIComponent(params[k]); });
+    const sc = document.createElement('script');
+    sc.src = ENDPOINT + '?' + qs;
+    sc.onerror = ()=>{ if(!pronto) resolve(null); };
+    document.head.appendChild(sc);
+    setTimeout(()=>{ if(!pronto) resolve(null); }, 45000);
+  });
+}
+async function chamar(corpo){
+  let j = null;
+  try{
+    const r = await fetch(ENDPOINT, {method:'POST', body: JSON.stringify(corpo)});
+    j = await r.json();
+  }catch(_){ j = null; }
+  if(!j) j = await jsonp(corpo);
+  return j;
+}
+
+/* ---------------- mensagens e telas ---------------- */
+const msg = $('msg');
+function alerta(tipo, texto){ msg.className = 'cf-msg on ' + tipo; msg.textContent = texto; window.scrollTo({top:0, behavior:'smooth'}); }
+function limpar(){ msg.className = 'cf-msg'; msg.textContent = ''; }
+function mostrar(id){ ['vCarregando','vAviso','vPainel'].forEach(t => { $(t).hidden = (t !== id); }); }
+function aviso(titulo, texto){ $('avisoTit').textContent = titulo; $('avisoTxt').textContent = texto; mostrar('vAviso'); $('barra').classList.remove('on'); }
+
+/* ---------------- estado ---------------- */
+let D = null;                 // última resposta de veiculoAdminLista
+const marcados = new Set();   // placas selecionadas
+let filtro = 'todos', termo = '', timer = null, enviando = false;
+
+const NOME_ACAO = { bloquear:'Bloqueio', desbloquear:'Desbloqueio' };
+const NOME_ST = { PENDENTE:'na fila do bot', PROCESSANDO:'em andamento', EXECUTADO:'executado', FALHA:'FALHOU' };
+
+async function carregar(silencioso){
+  if(!silencioso){ limpar(); mostrar('vCarregando'); }
+  if(!navigator.onLine){ if(!silencioso) aviso('Sem internet', 'Preciso de internet para falar com o servidor. Tente de novo quando tiver sinal.'); return; }
+  const j = await chamar({acao:'veiculoAdminLista', token:S.token});
+  if(!j){ if(!silencioso) aviso('Sem resposta do servidor', 'Não consegui falar com o servidor agora. Confira a internet e tente de novo.'); return; }
+  if(j.sessao === false){ sessaoCaiu(); return; }
+  if(j.bloqueado){ aviso('Ainda não liberado', 'Esta ferramenta ainda não foi liberada.'); return; }
+  if(j.admin === false){ aviso('Acesso restrito', j.erro || 'O Controle de Frota é só para o pessoal administrativo.'); return; }
+  if(!j.ok){ if(!silencioso) aviso('Não foi possível continuar', j.erro || 'Erro desconhecido.'); return; }
+  D = j;
+  mostrar('vPainel');
+  desenhar();
+  clearTimeout(timer);
+  // enquanto houver comando na fila/andamento, confere de novo a cada 15 s; senão, a cada 60 s
+  const pend = (j.comandos || []).some(c => c.status === 'PENDENTE' || c.status === 'PROCESSANDO');
+  timer = setTimeout(()=>{ if(!document.hidden) carregar(true); else timer = setTimeout(()=>carregar(true), 15000); }, pend ? 15000 : 60000);
+}
+$('btRecarregar').addEventListener('click', ()=>carregar(false));
+$('btAtualizar').addEventListener('click', ()=>carregar(false));
+
+/* ---------------- desenho ---------------- */
+function hora(q){ const m = /(\d{2}\/\d{2})\/\d{4} (\d{2}:\d{2})/.exec(q || ''); return m ? m[1] + ' ' + m[2] : (q || ''); }
+function pais(v){ return v.pais === 'MX' ? ' 🇲🇽' : ''; }
+
+function desenhar(){
+  $('tSub').textContent = (D.nome ? D.nome + ' · ' : '') + 'Bloqueio e desbloqueio dos veículos';
+  $('estadoEm').textContent = D.estadoEm
+    ? 'Situação lida da Getrak em ' + hora(D.estadoEm) + ' (atualiza a cada 10 min). Depois de um comando o rastreador pode levar até 15 min para confirmar.'
+    : 'O bot ainda não mandou a situação dos carros: a lista abaixo vem da planilha da frota, sem o estado de bloqueio.';
+  desenharPedidos();
+  desenharFiltros();
+  desenharLista();
+  atualizarBarra();
+}
+
+function desenharPedidos(){
+  const box = $('vPedidos'), ul = $('listaPedidos'), ps = D.pendentes || [];
+  box.hidden = !ps.length;
+  ul.innerHTML = ps.map(p =>
+    '<li class="cf-ped"><b>' + esc(p.placa) + (p.frota ? ' · ' + esc(p.frota) : '') + ' — ' + esc(p.solicitante) + '</b>' +
+    '<span class="cf-cd">Equipe ' + esc(p.equipe) + ' · ' + esc(p.data ? p.data.split('-').reverse().slice(0,2).join('/') : '') + ' ' + esc(p.saida) + ' às ' + esc(p.retorno) + '</span>' +
+    '<span class="cf-cd">' + esc(p.destino) + ' · ' + esc(p.motivo) + '</span>' +
+    '<span class="cf-cd">Protocolo ' + esc(p.id) + ' · pedido em ' + esc(hora(p.criado_em)) + '</span>' +
+    '<button type="button" class="cf-bt desb" data-liberar="' + esc(p.placa) + '" data-prot="' + esc(p.id) + '">🔓 Liberar agora</button></li>').join('');
+}
+
+function desenharFiltros(){
+  const v = D.veiculos || [];
+  const n = { todos: v.length, bloqueados: v.filter(x => x.bloqueado === true).length, desbloqueados: v.filter(x => x.bloqueado === false).length };
+  $('filtros').innerHTML = [['todos','Todos'],['bloqueados','🔒 Bloqueados'],['desbloqueados','🔓 Desbloqueados']].map(([k,t]) =>
+    '<button type="button" class="cf-chipf' + (filtro === k ? ' on' : '') + '" data-f="' + k + '">' + t + ' (' + n[k] + ')</button>').join('');
+}
+
+function passa(v){
+  if(filtro === 'bloqueados' && v.bloqueado !== true) return false;
+  if(filtro === 'desbloqueados' && v.bloqueado !== false) return false;
+  if(termo){
+    const alvo = (v.placa + ' ' + v.projeto + ' ' + v.condutor + ' ' + v.frota).toLowerCase();
+    if(alvo.indexOf(termo) < 0) return false;
+  }
+  return true;
+}
+
+function cartao(v){
+  const est = v.bloqueado === true ? '<span class="cf-chip bloq">🔒 Bloqueado</span>'
+    : v.bloqueado === false ? '<span class="cf-chip desb">🔓 Desbloqueado</span>'
+    : '<span class="cf-chip">❔ Sem leitura</span>';
+  const ign = v.ignicao === 1 ? '<span class="cf-chip aviso">🔑 Ignição ligada</span>' : '';
+  const lib = v.bloqueado === false && v.estado === 'S' ? '<span class="cf-chip aviso">⚠️ Sem liberação do grupo</span>' : '';
+  let ult = '';
+  if(v.ultimo){
+    ult = '<div class="cf-ult">Último comando: ' + esc(NOME_ACAO[v.ultimo.acao] || v.ultimo.acao) + ' — <b>' + esc(NOME_ST[v.ultimo.status] || v.ultimo.status) + '</b>' +
+      (v.ultimo.detalhe ? ' (' + esc(v.ultimo.detalhe) + ')' : '') + ' · ' + esc(hora(v.ultimo.quando)) + ' · ' + esc(v.ultimo.por) + '</div>';
+  }
+  return '<li class="cf-car">' +
+    '<div class="cf-lin1"><input type="checkbox" data-sel="' + esc(v.placa) + '"' + (marcados.has(v.placa) ? ' checked' : '') + ' aria-label="Selecionar ' + esc(v.placa) + '">' +
+    '<div><div class="cf-pl">' + esc(v.placa) + pais(v) + (v.frota ? ' · ' + esc(v.frota) : '') + '</div>' +
+    '<div class="cf-cd">' + esc(v.condutor || 'sem condutor') + '</div>' + est + ign + lib + '</div></div>' + ult +
+    '<div class="cf-acoes"><button type="button" class="cf-bt bloq" data-cmd="bloquear" data-placa="' + esc(v.placa) + '">🔒 Bloquear</button>' +
+    '<button type="button" class="cf-bt desb" data-cmd="desbloquear" data-placa="' + esc(v.placa) + '">🔓 Desbloquear</button></div></li>';
+}
+
+function desenharLista(){
+  const box = $('listaVeic'), lista = (D.veiculos || []).filter(passa);
+  if(!(D.veiculos || []).length){ box.innerHTML = '<p class="cf-sub">Nenhum veículo encontrado.</p>'; return; }
+  if(!lista.length){ box.innerHTML = '<p class="cf-sub">Nada encontrado com esse filtro.</p>'; return; }
+  let html = '', atual = null, aberto = false;
+  lista.forEach(v => {
+    const g = v.projeto || 'Projeto não identificado';
+    if(g !== atual){
+      if(aberto) html += '</ul>';
+      atual = g; aberto = true;
+      html += '<div class="cf-grupo"><span>' + esc(g) + '</span><span>' + lista.filter(x => (x.projeto || 'Projeto não identificado') === g).length + ' veículo(s)</span></div><ul class="cf-lista">';
+    }
+    html += cartao(v);
+  });
+  if(aberto) html += '</ul>';
+  box.innerHTML = html;
+}
+
+function atualizarBarra(){
+  const n = marcados.size;
+  $('qtd').textContent = n + ' selecionado(s)';
+  $('barra').classList.toggle('on', n > 0);
+}
+
+/* ---------------- eventos ---------------- */
+$('busca').addEventListener('input', e => { termo = e.target.value.trim().toLowerCase(); desenharLista(); });
+$('filtros').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if(!b) return; filtro = b.dataset.f; desenharFiltros(); desenharLista(); });
+$('listaVeic').addEventListener('change', e => {
+  const c = e.target.closest('[data-sel]'); if(!c) return;
+  if(c.checked) marcados.add(c.dataset.sel); else marcados.delete(c.dataset.sel);
+  atualizarBarra();
+});
+$('listaVeic').addEventListener('click', e => {
+  const b = e.target.closest('[data-cmd]'); if(!b) return;
+  enviar(b.dataset.cmd, [b.dataset.placa]);
+});
+$('listaPedidos').addEventListener('click', e => {
+  const b = e.target.closest('[data-liberar]'); if(!b) return;
+  enviar('desbloquear', [b.dataset.liberar], b.dataset.prot);
+});
+$('btLimpar').addEventListener('click', ()=>{ marcados.clear(); desenharLista(); atualizarBarra(); });
+$('btBloqSel').addEventListener('click', ()=>enviar('bloquear', [...marcados]));
+$('btDesbSel').addEventListener('click', ()=>enviar('desbloquear', [...marcados]));
+
+async function enviar(comando, placas, protocolo){
+  if(enviando || !placas.length) return;
+  const verbo = comando === 'bloquear' ? 'BLOQUEAR' : 'DESBLOQUEAR';
+  const lista = placas.length <= 6 ? placas.join(', ') : placas.slice(0, 6).join(', ') + ' e mais ' + (placas.length - 6);
+  if(!confirm(verbo + ' ' + placas.length + ' veículo(s)?\n' + lista + '\n\nO bot executa na Getrak e avisa o grupo. Pode levar até 15 minutos para o rastreador confirmar.')) return;
+  enviando = true; limpar();
+  const j = await chamar({acao:'veiculoAdminComando', token:S.token, comando, placas, protocolo: protocolo || ''});
+  enviando = false;
+  if(!j){ alerta('ruim', 'Sem resposta do servidor. Confira a internet e confira a lista antes de tentar de novo.'); return; }
+  if(j.sessao === false){ sessaoCaiu(); return; }
+  if(!j.ok){ alerta('ruim', j.erro || 'Não foi possível enviar o comando.'); return; }
+  marcados.clear();
+  const ign = (j.ignorados || []).length ? ' (já estavam na fila: ' + j.ignorados.join(', ') + ')' : '';
+  alerta('bom', 'Comando enviado: ' + (j.ids || []).length + ' veículo(s) na fila do bot' + ign + '. Ele executa em até ~1 minuto; o rastreador pode levar até 15 minutos para confirmar. Esta tela atualiza sozinha.');
+  carregar(true);
+}
+
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && D) carregar(true); });
+carregar(false);
+</script>
+</body>
+</html>
