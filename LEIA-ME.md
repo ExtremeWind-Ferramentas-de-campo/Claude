@@ -2,6 +2,12 @@
 
 ## Histórico de versões
 
+### v1.18.0 — 24/12/2026 — Checklist EI: um envio por semana, prazo e PDF em qualquer dia
+
+- `EW-Apps-Script-RDO/ChecklistEI.gs`: um envio por técnico em cada checklist, aberto de quarta 00:00 a segunda 23:59. Depois de enviado, só a foto recusada pode ser reenviada. Quem não enviou no prazo espera o próximo. Apps Script do RDO: versão 74.
+- `Checklist Almoxarifado/equipamentos-individuais.html`: quem já enviou ou perdeu o prazo não vê o formulário. O PDF é montado com o que está gravado no servidor, então funciona em qualquer dia e aparelho, já com as fotos corrigidas.
+- `meus-dados/equipamentos.html`: a aba Checklist mostra "Ver checklist e baixar PDF" ou o prazo encerrado.
+
 ### v1.17.1 — 24/12/2026 — Sino: tenta de novo sozinho e mensagens separadas
 
 - `sino.js`: ao abrir o sino ou marcar como lido, se o servidor falhar o app tenta mais uma vez depois de 2 segundos. A conferência automática de 5 minutos não repete, para não dobrar as consultas ao Google.

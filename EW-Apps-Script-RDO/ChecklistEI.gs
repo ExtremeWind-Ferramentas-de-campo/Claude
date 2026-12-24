@@ -17,8 +17,8 @@
  * avalia na aba Checklists da Solicitação de Materiais (Portal, script
  * ValidacaoChecklistEI.gs), que grava <Wnn>/decisoes.json e refaz o .xlsx.
  * Aqui o .xlsx lê o decisoes.json para não apagar o que já foi avaliado.
- * Nunca apaga nada: reenvio do mesmo técnico na mesma semana cria outra pasta
- * e substitui só a linha dele no índice (e volta a ficar sem status).
+ * Nunca apaga nada. v1.18.0: um envio por técnico em cada checklist (semana), até
+ * segunda-feira 23:59. Depois de enviado, só a foto recusada pode ser reenviada.
  *
  * Instalação: este arquivo + 1 linha no doPost do Code.gs:
  *   if (dados.acao === 'checklistEI') return resposta(checklistEI(dados));
@@ -37,9 +37,12 @@ function checklistEI(dados) {
   if (dados.etapa === 'status') return eiStatus(s);
   if (dados.etapa === 'reenvio') return eiReenvio(s, dados);
   if (dados.etapa === 'itens') return eiItensDoTecnico_(dados, s);
+  if (dados.etapa === 'comprovante') return eiComprovante_(s, dados);
   var d = dados.envio || {};
   var sem = String(d.sem || '');
-  if (!/^W\d{1,2}$/.test(sem)) return { ok: false, erro: 'Semana inválida.' };
+  var janela = eiJanela_(new Date());
+  if (!janela.aberta) return { ok: false, encerrado: true, erro: 'O prazo deste checklist acabou na segunda-feira. O próximo abre na quarta-feira.' };
+  if (sem !== janela.sem) return { ok: false, erro: 'A semana do checklist mudou. Feche e abra esta tela de novo.' };
   /* v1.15.0: todos os equipamentos no nome do técnico, em qualquer parque. O local do envio
      é o do projeto atual dele (aba SUPERVISORES) e vem do servidor. */
   var lista = eiItensDoTecnico_(dados, s);
@@ -69,6 +72,11 @@ function checklistEI(dados) {
     var props = PropertiesService.getScriptProperties();
     var token = getDropboxToken(props);
     var base = eiPastaBase(token, props);
+    /* um envio por checklist: conferido dentro da trava, antes de subir qualquer foto */
+    var caminhoIndice = base + '/' + EI_SUBPASTA + '/' + sem + '/indice.json';
+    var indice = eiBaixarJson(token, props, caminhoIndice) || [];
+    if (indice.some(function (x) { return String(x.mat) === String(s.mat) && eiNaJanela_(x.recebidoEm, janela); }))
+      return { ok: false, jaEnviado: true, erro: 'Você já enviou o checklist desta semana.' };
     var agora = new Date();
     var tz = Session.getScriptTimeZone() || 'America/Sao_Paulo';
     var nomeTec = String(s.tecnico.nome || '').trim();
@@ -108,13 +116,8 @@ function checklistEI(dados) {
     eiSubir(token, props, pastaEnvio + '/dados.json',
             Utilities.newBlob(JSON.stringify(reg, null, 1)).getBytes(), 'add');
 
-    /* índice da semana: uma linha por técnico (o último envio vale) */
-    var caminhoIndice = base + '/' + EI_SUBPASTA + '/' + sem + '/indice.json';
-    var indice = eiBaixarJson(token, props, caminhoIndice) || [];
-    var chave = String(s.mat);
-    var antes = indice.filter(function (x) { return String(x.mat) === chave; });
-    if (antes.length) reg.reenvios = antes.length + (antes[0].reenvios || 0);
-    indice = indice.filter(function (x) { return String(x.mat) !== chave; });
+    /* índice da semana: uma linha por técnico (sai só a do ano passado, se houver) */
+    indice = indice.filter(function (x) { return String(x.mat) !== String(s.mat); });
     var semFotos = JSON.parse(JSON.stringify(reg)); delete semFotos.respostas;
     indice.push(semFotos);
     indice.sort(function (a, b) { return String(a.recebidoEm).localeCompare(String(b.recebidoEm)); });
@@ -186,17 +189,88 @@ function eiPrazoAvaliacao(iso) {
   return new Date(p + 3 * 3600000);
 }
 
+/* ---------- v1.18.0: período do checklist ----------
+   O checklist da semana abre na quarta 00:00 e recebe envios até segunda 23:59; a terça
+   fica para a avaliação. O número é o da semana ISO da quinta (W52 = 23/12 a 29/12/2026).
+   Contas no relógio de Brasília (UTC-3, sem horário de verão). */
+function eiJanela_(agora) {
+  var DIA = 86400000, FUSO = 3 * 3600000;
+  var t = agora.getTime() - FUSO, hoje = Math.floor(t / DIA) * DIA;
+  var ini = hoje - ((new Date(hoje).getUTCDay() + 4) % 7) * DIA;   /* quarta */
+  var fim = ini + 6 * DIA, quinta = new Date(ini + DIA);           /* fim = terça 00:00 */
+  var sem = Math.floor((quinta.getTime() - Date.UTC(quinta.getUTCFullYear(), 0, 1)) / DIA / 7) + 1;
+  return { sem: 'W' + sem, aberta: t < fim, inicio: new Date(ini + FUSO).toISOString(),
+           prazo: new Date(fim + FUSO - 60000).toISOString(), proxima: new Date(ini + 7 * DIA + FUSO).toISOString() };
+}
+function eiNaJanela_(recebidoEm, janela) {
+  return String(recebidoEm) >= janela.inicio && String(recebidoEm) < janela.proxima;
+}
+
+/* Dados do PDF do técnico: só o último envio DELE. Sem dados.fotos devolve as respostas
+   e a lista de fotos (a corrigida no lugar da recusada); com dados.fotos (até 8 nomes
+   dessa lista) devolve as imagens. */
+var EI_FOTOS_POR_VEZ = 8;
+function eiComprovante_(s, dados) {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var token = getDropboxToken(props);
+    var cache = CacheService.getScriptCache(), chave = 'eiPasta_' + s.mat;
+    var pedidas = dados.fotos || [];
+    if (pedidas.length) {
+      if (pedidas.length > EI_FOTOS_POR_VEZ || pedidas.some(function (n) { return !/^[A-Za-z0-9_\-]+\.jpg$/i.test(String(n)); }))
+        return { ok: false, erro: 'Pedido de fotos inválido.' };
+      var pasta = cache.get(chave) || (eiUltimoEnvio(token, props, eiPastaBase(token, props), s.mat) || { reg: {} }).reg.pasta;
+      if (!pasta) return { ok: false, erro: 'Não encontrei o seu envio.' };
+      var resp = UrlFetchApp.fetchAll(pedidas.map(function (n) {
+        var h = eiHeaders(token, props);
+        h['Dropbox-API-Arg'] = escaparArg({ path: pasta + '/' + n });
+        return { url: 'https://content.dropboxapi.com/2/files/download', method: 'post', headers: h, muteHttpExceptions: true };
+      }));
+      return { ok: true, fotos: resp.map(function (r, i) {
+        return { arquivo: pedidas[i], dataUrl: r.getResponseCode() === 200 ? 'data:image/jpeg;base64,' + Utilities.base64Encode(r.getContent()) : '' };
+      }) };
+    }
+    var a = eiUltimoEnvio(token, props, eiPastaBase(token, props), s.mat);
+    if (!a) return { ok: false, erro: 'Você ainda não enviou nenhum checklist.' };
+    var reg = eiBaixarJson(token, props, a.reg.pasta + '/dados.json');
+    if (!reg) return { ok: false, erro: 'Não encontrei os dados do seu envio.' };
+    cache.put(chave, a.reg.pasta, 600);
+    var d = a.decisao;
+    return { ok: true, envio: { sem: a.sem, data: reg.data, parque: reg.parque, tecnico: reg.tecnico, mat: reg.mat, checklist: reg.checklist, respostas: reg.respostas || {},
+                                status: a.reenvio ? 'CORREÇÃO ENVIADA' : d ? d.status : '' },
+             fotos: eiFotosAtuais_(token, props, a.reg.pasta) };
+  } catch (e) {
+    return { ok: false, erro: 'Não foi possível buscar o checklist agora: ' + e.message };
+  }
+}
+/* Uma por foto do envio: R2_01_X.jpg vale no lugar de R1_01_X.jpg e de 01_X.jpg. */
+function eiFotosAtuais_(token, props, pasta) {
+  var h = eiHeaders(token, props); h['Content-Type'] = 'application/json';
+  var r = UrlFetchApp.fetch('https://api.dropboxapi.com/2/files/list_folder',
+    { method: 'post', headers: h, payload: JSON.stringify({ path: pasta, limit: 1000 }), muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('list ' + r.getResponseCode());
+  var por = {};
+  (JSON.parse(r.getContentText()).entries || []).forEach(function (x) {
+    if (!/\.jpg$/i.test(x.name)) return;
+    var original = x.name.replace(/^(R\d+_)+/, ''), rodada = Number((/^R(\d+)_/.exec(x.name) || [0, 0])[1]);
+    if (!por[original] || rodada > por[original].rodada) por[original] = { original: original, arquivo: x.name, rodada: rodada };
+  });
+  return Object.keys(por).sort().map(function (k) { return por[k]; });
+}
+
 function eiStatus(s) {
   try {
     var props = PropertiesService.getScriptProperties();
     var token = getDropboxToken(props);
     var a = eiUltimoEnvio(token, props, eiPastaBase(token, props), s.mat);
-    if (!a) return { ok: true, envio: null };
-    var d = a.decisao, agora = new Date();
+    var agora = new Date(), janela = eiJanela_(agora);
+    janela.enviado = !!a && eiNaJanela_(a.reg.recebidoEm, janela);
+    if (!a) return { ok: true, envio: null, janela: janela };
+    var d = a.decisao;
     var prazoAval = eiPrazoAvaliacao(a.reg.recebidoEm);
     var prazoCorr = d && d.prazoCorrecao ? new Date(d.prazoCorrecao) : new Date(prazoAval.getTime() + 86400000);
     return {
-      ok: true, agora: agora.toISOString(),
+      ok: true, agora: agora.toISOString(), janela: janela,
       envio: { sem: a.sem, data: a.reg.data, recebidoEm: a.reg.recebidoEm, parque: a.reg.parque, qtdFotos: a.reg.qtdFotos },
       prazoAvaliacao: prazoAval.toISOString(), prazoCorrecao: prazoCorr.toISOString(),
       decisao: d ? { status: d.status, motivo: d.motivo, rodada: d.rodada || 1, em: d.em, prazoPerdido: !!d.prazoPerdido,

@@ -330,6 +330,10 @@ async function receberFoto(id, file, galeria){
    reenvia só as fotos recusadas até quarta 14:00 (mesmas travas: foto de hoje,
    sem tremido, carimbo). Depois disso o prazo de correção se encerra. */
 let ST = null;                 /* resposta de checklistEI/etapa status */
+let SITUACAO = 'carregando';   /* consulta do status: 'carregando' | 'ok' | 'erro' */
+/* v1.18.0: um envio por checklist, até segunda 23:59 (quem decide é o servidor) */
+const jaEnviou = () => !!(ST && ST.envio && (ST.janela ? ST.janela.enviado : ST.envio.sem === SEMANA));
+const encerrado = () => !!(ST && ST.janela && !ST.janela.aberta);
 const REE = {};                /* arquivo recusado -> foto nova {url, hash, info, aviso} | {erro} */
 let REENVIANDO = false, ERRO_REE = '';
 async function postar(corpo){
@@ -339,6 +343,7 @@ async function carregarStatus(){
   const r = await postar({ acao: 'checklistEI', etapa: 'status', token: SS.token });
   if(r && r.sessao === false){ sair(); return; }
   ST = r && r.ok ? r : null;
+  SITUACAO = ST ? 'ok' : 'erro';
   render();
 }
 const quando = iso => { const d = new Date(iso); return ['dom','seg','ter','qua','qui','sex','sáb'][d.getDay()] + ' ' + dataBR(d).slice(0, 5) + ' ' + hora(d); };
@@ -539,11 +544,12 @@ async function enviar(){
     return await res.json();
   }catch(_){ return null; }
 }
-/* ---------- PDF do que foi enviado (v1.17.0) ----------
-   Montado no próprio aparelho, com as respostas e as fotos do envio. O botão só
-   aparece depois que o servidor confirma. O jsPDF é baixado no primeiro uso. */
+/* ---------- PDF do que foi enviado (v1.18.0) ----------
+   Montado com o que está gravado no servidor (respostas e fotos, já com as corrigidas):
+   funciona em qualquer dia e aparelho. O jsPDF é baixado no primeiro uso. */
 const JSPDF = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
-let GERANDO = false, ERRO_PDF = '';
+const FOTOS_POR_VEZ = 8;
+let GERANDO = '', ERRO_PDF = '';
 function carregarJsPDF(){
   if(window.jspdf) return Promise.resolve();
   return new Promise((ok, no) => {
@@ -554,9 +560,32 @@ function carregarJsPDF(){
 }
 /* A fonte do PDF não tem emoji nem símbolos fora do alfabeto latino. */
 const txtPDF = s => String(s == null ? '' : s).replace(/[^\n\u0020-\u007e\u00a0-\u00ff\u2013\u2014\u2018-\u201d\u2022\u2026]/g, '').trim();
-function montarPDF(){
+/* Busca o último envio do técnico e monta { envio, itens, fotos soltas } para o PDF. */
+async function buscarEnvio(){
+  const pedir = async extra => {
+    const r = await postar(Object.assign({ acao: 'checklistEI', etapa: 'comprovante', token: SS.token }, extra));
+    if(!r || !r.ok) throw new Error('envio');
+    return r;
+  };
+  const r = await pedir({}), nomes = r.fotos.map(f => f.arquivo), img = {};
+  for(let i = 0; i < nomes.length; i += FOTOS_POR_VEZ){
+    GERANDO = 'Baixando fotos… ' + i + ' de ' + nomes.length; render();
+    (await pedir({ fotos: nomes.slice(i, i + FOTOS_POR_VEZ) })).fotos.forEach(f => { img[f.arquivo] = f.dataUrl; });
+  }
+  GERANDO = 'Gerando o PDF…'; render();
+  const fotos = r.fotos.map(f => ({ n: Number((/^(\d+)_/.exec(f.original) || [])[1]), leg: tituloArq(f.original) + (f.rodada ? ' (foto corrigida)' : ''), url: img[f.arquivo] }));
+  const itens = Object.entries(r.envio.respostas).filter(([, v]) => v && typeof v === 'object').map(([nome, v]) => {
+    const t = EQ.find(e => nome.indexOf(e.nome + ' (') === 0) || GEN;
+    const minhas = fotos.filter(f => (v.fotos || []).includes(f.n));
+    minhas.forEach(f => { f.usada = true; });
+    return { nome, la: v.onde === 'ficou', comigo: v.onde === 'comigo', eq: v.equipamento || {}, campos: Object.entries(v.campos || {}), obs: String(v.observacao || '').trim(), fotos: minhas,
+      perg: Object.entries(v.inspecao || {}).map(([p, x]) => { const c = t.perg.find(q => q[0] === p); return [p, x, !!(c && x && x !== 'N/A' && x !== c[1])]; }) };
+  });
+  return { envio: r.envio, itens, soltas: fotos.filter(f => !f.usada) };
+}
+function montarPDF(dados){
   const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true });
-  const M = 14, LARG = 210 - 2 * M, FIM = 280, L = linhaRelatorio();
+  const M = 14, LARG = 210 - 2 * M, FIM = 280, V = dados.envio;
   let y = 0;
   const fonte = (tam, negrito, cor) => { doc.setFont('helvetica', negrito ? 'bold' : 'normal'); doc.setFontSize(tam); doc.setTextColor(...(cor || [30, 41, 51])); };
   const cabe = alt => { if(y + alt > FIM){ doc.addPage(); y = 16; } };
@@ -580,44 +609,15 @@ function montarPDF(){
   fonte(14, true, [255, 255, 255]); doc.text('Checklist de Equipamentos Individuais', M, 11);
   fonte(9, false, [255, 255, 255]); doc.text('Extreme Wind Blade Services', M, 17.5);
   y = 28;
-  linha('Técnico', SS.nome + ' · mat. ' + SS.mat);
-  linha(S.lista && S.lista.projeto ? 'Projeto' : 'Itens em', S.local);
-  linha('Semana do relatório', S.sem);
-  linha('Enviado em', S.fim);
-  linha('Equipamentos', String(ITENS.length));
-  linha('Resultado do preenchimento', L.chk, L.eq === '-' ? VERDE : VERM);
-  if(S.obs.trim()){ y += 2; paragrafo('Observações gerais', S.obs); }
-
-  ITENS.forEach(e => {
-    const s = E(e.k), la = ficou(e), x = e.item;
-    const mau = i => s.r[i] && s.r[i] !== 'N/A' && s.r[i] !== e.perg[i][1];
-    const nc = e.perg.some((p, i) => mau(i));
-    fonte(11, true); const nome = doc.splitTextToSize(txtPDF(nomeIt(e)), LARG - 52);
-    y += 5; cabe(nome.length * 5 + 22);
-    const alt = nome.length * 5 + 3, cor = la ? AZUL : nc ? VERM : VERDE;
-    doc.setFillColor(238, 243, 247); doc.rect(M, y, LARG, alt, 'F');
-    doc.setFillColor(...cor); doc.rect(M, y, 1.4, alt, 'F');
-    fonte(11, true); doc.text(nome, M + 4, y + 5.4);
-    fonte(9, true, cor); doc.text(la ? 'Ficou no outro parque' : nc ? 'Não conforme' : 'Conforme', M + LARG - 2, y + 5.4, { align: 'right' });
-    y += alt;
-    linha('Item no almoxarifado', x.descricao + (x.qtd > 1 ? ' · qtd ' + x.qtd : ''));
-    linha('Registrado em', x.local);
-    if(x.outroParque && !la) linha('Onde está', 'Com o técnico');
-    if(!la){
-      e.campos.forEach(c => linha(c[1], s.c[c[0]]));
-      e.perg.forEach((p, i) => linha(p[0], s.r[i], mau(i) ? VERM : null));
-    }
-    if(s.obs.trim()){ y += 1; paragrafo(la ? 'Onde ficou' : 'Observação', s.obs); }
-    if(la) return;
-    /* fotos: duas por linha */
+  /* fotos: duas por linha */
+  const desenharFotos = fotos => {
     const cel = (LARG - 6) / 2;
-    for(let i = 0; i < e.fotos.length; i += 2){
-      const par = e.fotos.slice(i, i + 2).map(f => {
-        const ft = FOTO[e.k + '|' + f[0]]; fonte(8);
-        const leg = doc.splitTextToSize(txtPDF(f[1]), cel);
-        if(!ft) return { leg, h: 5 };
-        const p = doc.getImageProperties(ft.url), k = Math.min(cel / p.width, 90 / p.height);
-        return { leg, url: ft.url, w: p.width * k, h: p.height * k };
+    for(let i = 0; i < fotos.length; i += 2){
+      const par = fotos.slice(i, i + 2).map(f => {
+        fonte(8); const leg = doc.splitTextToSize(txtPDF(f.leg), cel);
+        if(!f.url) return { leg, h: 5 };
+        const p = doc.getImageProperties(f.url), k = Math.min(cel / p.width, 90 / p.height);
+        return { leg, url: f.url, w: p.width * k, h: p.height * k };
       });
       const topo = Math.max(...par.map(p => p.leg.length)) * 3.6 + 2, alto = topo + Math.max(...par.map(p => p.h)) + 3;
       cabe(alto);
@@ -625,38 +625,87 @@ function montarPDF(){
         const px = M + n * (cel + 6);
         fonte(8, false, CINZA); doc.text(p.leg, px, y + 4);
         if(p.url) doc.addImage(p.url, 'JPEG', px, y + topo + 1, p.w, p.h);
-        else doc.text('Foto enviada, mas não está mais neste aparelho.', px, y + topo + 4);
+        else doc.text('Não consegui baixar esta foto.', px, y + topo + 4);
       });
       y += alto;
     }
+  };
+  linha('Técnico', V.tecnico + ' · mat. ' + V.mat);
+  linha('Parque', V.parque);
+  linha('Semana do relatório', V.sem);
+  linha('Enviado em', V.data);
+  linha('Equipamentos', String(dados.itens.length));
+  linha('Resultado do preenchimento', V.checklist, dados.itens.some(e => e.perg.some(p => p[2])) ? VERM : VERDE);
+  linha('Avaliação do Almoxarifado', V.status || 'AGUARDANDO', V.status === 'APROVADO' ? VERDE : V.status === 'REPROVADO' ? VERM : null);
+  const geral = String(V.respostas['Observações gerais'] || '').trim();
+  if(geral){ y += 2; paragrafo('Observações gerais', geral); }
+
+  dados.itens.forEach(e => {
+    const nc = e.perg.some(p => p[2]), x = e.eq;
+    fonte(11, true); const nome = doc.splitTextToSize(txtPDF(e.nome), LARG - 52);
+    y += 5; cabe(nome.length * 5 + 22);
+    const alt = nome.length * 5 + 3, cor = e.la ? AZUL : nc ? VERM : VERDE;
+    doc.setFillColor(238, 243, 247); doc.rect(M, y, LARG, alt, 'F');
+    doc.setFillColor(...cor); doc.rect(M, y, 1.4, alt, 'F');
+    fonte(11, true); doc.text(nome, M + 4, y + 5.4);
+    fonte(9, true, cor); doc.text(e.la ? 'Ficou no outro parque' : nc ? 'Não conforme' : 'Conforme', M + LARG - 2, y + 5.4, { align: 'right' });
+    y += alt;
+    if(x.descricao) linha('Item no almoxarifado', x.descricao + (x.qtd > 1 ? ' · qtd ' + x.qtd : ''));
+    if(x.local) linha('Registrado em', x.local);
+    if(e.comigo) linha('Onde está', 'Com o técnico');
+    e.campos.forEach(c => linha(c[0], c[1]));
+    e.perg.forEach(p => linha(p[0], p[1], p[2] ? VERM : null));
+    if(e.obs){ y += 1; paragrafo(e.la ? 'Onde ficou' : 'Observação', e.obs); }
+    desenharFotos(e.fotos);
   });
+  if(dados.soltas.length){
+    y += 5; cabe(20); fonte(11, true); doc.text('Outras fotos do envio', M, y + 5); y += 7;
+    desenharFotos(dados.soltas);
+  }
 
   const n = doc.getNumberOfPages();
   for(let i = 1; i <= n; i++){
     doc.setPage(i); fonte(8, false, CINZA);
-    doc.text(txtPDF('Checklist ' + S.sem + ' · ' + SS.nome + ' · mat. ' + SS.mat), M, 290);
+    doc.text(txtPDF('Checklist ' + V.sem + ' · ' + V.tecnico + ' · mat. ' + V.mat), M, 290);
     doc.text('Página ' + i + ' de ' + n, M + LARG, 290, { align: 'right' });
   }
   return doc.output('blob');
 }
 async function baixarPDF(){
-  if(GERANDO || !S.fim) return;
-  GERANDO = true; ERRO_PDF = ''; render();
+  if(GERANDO) return;
+  GERANDO = 'Buscando o checklist…'; ERRO_PDF = ''; render();
   try{
     await carregarJsPDF();
-    const url = URL.createObjectURL(montarPDF()), a = document.createElement('a');
-    a.href = url; a.download = 'checklist-equipamentos-' + S.sem + '-mat' + SS.mat + '.pdf';
+    const dados = await buscarEnvio();
+    const url = URL.createObjectURL(montarPDF(dados)), a = document.createElement('a');
+    a.href = url; a.download = 'checklist-equipamentos-' + dados.envio.sem + '-mat' + SS.mat + '.pdf';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }catch(x){
-    ERRO_PDF = x && x.message === 'jspdf' ? 'O gerador de PDF não carregou. Confira a internet e toque de novo.' : 'Não consegui gerar o PDF agora. Toque de novo. Seu checklist já está enviado.';
+    ERRO_PDF = x && x.message === 'jspdf' ? 'O gerador de PDF não carregou. Confira a internet e toque de novo.'
+      : x && x.message === 'envio' ? 'Não consegui buscar o checklist no servidor. Confira a internet e toque de novo.' : 'Não consegui gerar o PDF agora. Toque de novo. Seu checklist já está enviado.';
   }
-  GERANDO = false; render();
+  GERANDO = ''; render();
+}
+function botaoPDF(){
+  return '<div class="fim">' + (ERRO_PDF ? '<div class="msg erro" style="margin:0 0 8px">' + esc(ERRO_PDF) + '</div>' : '')
+    + '<button type="button" class="btn pri" id="pdf" style="width:100%"' + (GERANDO ? ' disabled' : '') + '>' + esc(GERANDO || 'Baixar PDF do checklist') + '</button></div>';
+}
+/* Já enviou neste checklist, ou o prazo acabou: não há formulário para preencher. */
+function telaSemFormulario(){
+  const j = ST.janela, dia = iso => { const d = new Date(iso); return ['domingo','segunda','terça','quarta','quinta','sexta','sábado'][d.getDay()] + ', ' + dataBR(d).slice(0, 5); };
+  const prox = j ? ' O próximo checklist abre ' + dia(j.proxima) + '.' : '';
+  const pend = painelPend(), e = ST.envio;
+  if(jaEnviou()) return (pend || '<section class="panel pendp info"><b>Checklist ' + esc(e.sem) + ' · enviado ' + esc(e.data) + '</b></section>')
+    + '<section class="panel"><b>Você já enviou o checklist desta semana.</b><div class="eq-meta" style="margin-top:4px">Só é possível reenviar a foto de um item que o Almoxarifado recusar.' + prox + '</div></section>' + botaoPDF();
+  return pend + '<section class="panel"><div class="msg aviso" style="margin-top:0"><b>O prazo do checklist ' + esc(j.sem) + ' acabou em ' + dia(j.prazo) + '.</b> Você não enviou a tempo.' + prox + '</div></section>';
 }
 
 function render(){
   const trav = !!S.fim, pend = trav ? [] : pendencias(), total = ITENS.length, prontos = ITENS.filter(e => situacao(e).ok).length;
   const lista = S.lista, proj = lista && lista.projeto;
+  if(!trav && SITUACAO === 'carregando'){ $('app').innerHTML = '<div class="panel estado">Consultando a situação do seu checklist…</div>'; return; }
+  if(!trav && (jaEnviou() || encerrado())){ $('app').innerHTML = telaSemFormulario(); return; }
   if(!trav && CONSULTA !== 'ok' && !lista){
     $('app').innerHTML = painelPend() + (CONSULTA === 'carregando'
       ? '<div class="panel estado">Consultando os equipamentos no seu nome…</div>'
@@ -702,8 +751,7 @@ function render(){
     + (ERRO_ENVIO ? '<div class="msg erro" style="margin:0 0 8px">' + esc(ERRO_ENVIO) + '</div>' : '')
     + '<button type="button" class="btn pri" id="finalizar" style="width:100%"' + (pend.length || ENVIANDO ? ' disabled' : '') + '>'
     + (ENVIANDO ? 'Enviando fotos… não feche esta tela' : ERRO_ENVIO ? 'Enviar de novo' : 'Enviar checklist') + '</button></div>';
-  else h += '<div class="fim">' + (ERRO_PDF ? '<div class="msg erro" style="margin:0 0 8px">' + esc(ERRO_PDF) + '</div>' : '')
-    + '<button type="button" class="btn pri" id="pdf" style="width:100%"' + (GERANDO ? ' disabled' : '') + '>' + (GERANDO ? 'Gerando o PDF…' : 'Baixar PDF do checklist') + '</button></div>';
+  else h += botaoPDF();
   $('app').innerHTML = h;
   if(fsel){ const el = document.querySelector(fsel); if(el){ el.focus(); try{ el.setSelectionRange(pos, pos); }catch(_){} } }
 }
@@ -758,6 +806,8 @@ $('app').addEventListener('click', async e => {
     if(!r || !r.ok){
       ERRO_ENVIO = (r && r.erro) || 'Sem conexão com o servidor. Nada foi perdido: confira a internet e toque em Enviar de novo.';
       if(r && r.sessao === false) setTimeout(sair, 2500);
+      /* o envio anterior chegou (a resposta é que se perdeu) ou o prazo acabou: mostra a situação */
+      if(r && (r.jaEnviado || r.encerrado)){ ERRO_ENVIO = ''; SITUACAO = 'carregando'; render(); window.scrollTo(0, 0); return carregarStatus(); }
       return render();
     }
     S.fim = r.data || (dataBR(new Date()) + ' ' + hora(new Date()));
