@@ -2,6 +2,12 @@
 
 ## Histórico de versões
 
+### v1.17.1 — 24/12/2026 — Sino: tenta de novo sozinho e mensagens separadas
+
+- `sino.js`: ao abrir o sino ou marcar como lido, se o servidor falhar o app tenta mais uma vez depois de 2 segundos. A conferência automática de 5 minutos não repete, para não dobrar as consultas ao Google.
+- "Sem conexão" aparece só quando o aparelho está sem internet. Se a consulta falhar com internet, aparece "O servidor não respondeu".
+- `sw.js`: cache v89. Apps Script não muda.
+
 ### v1.17.0 — 24/12/2026 — PDF do checklist de Equipamentos Individuais
 
 - `Checklist Almoxarifado/equipamentos-individuais.html`: depois do envio, o botão "Baixar PDF do checklist" aparece no fim da página. O PDF traz os dados do técnico, as respostas, as observações e as fotos carimbadas de cada item.

@@ -1,5 +1,5 @@
 /* ============================================================================
-   SINO DE NOTIFICAÇÕES DA FERRAMENTA DE CAMPO (v1.16.0)
+   SINO DE NOTIFICAÇÕES DA FERRAMENTA DE CAMPO (v1.17.1)
    <script src="sino.js" defer></script> (ou ../sino.js nas subpastas). O sino
    se encaixa sozinho ao lado do botão de tema (.theme-btn).
 
@@ -14,7 +14,7 @@
   'use strict';
   var PORTAL = 'https://extremewind-ferramentas-de-campo.github.io/administrativo/';
   var PORTAL_API = 'https://script.google.com/macros/s/AKfycbyIT6qWi8CXQog8eQ6EHg65_CDVc1JPevbCGUj9wziNuhHDhyWXmOXvk-9shPrNwuxe/exec';
-  var INTERVALO = 5 * 60000, MINIMO = 60000, GUARDADO = 'ew_sino';
+  var INTERVALO = 5 * 60000, MINIMO = 60000, ESPERA = 2000, GUARDADO = 'ew_sino';
   var MODULOS = { checklistEI: 'Checklist de equipamentos' };
   var el = null, itens = [], naoLidas = 0, aberto = false, timer = null;
 
@@ -25,14 +25,26 @@
     } catch (_) { return null; }
   }
 
-  function chamar(acao, dados) {
+  /* insistir: o técnico está esperando a resposta, então tenta mais uma vez se o
+     Google falhar. A conferência automática não insiste, para não dobrar as consultas. */
+  function chamar(acao, dados, insistir) {
     var s = sessao();
     if (!s) return Promise.resolve({ ok: false, motivo: 'SESSAO_CAMPO' });
+    var corpo = JSON.stringify(Object.assign({ acao: acao, tokenCampo: s.token }, dados || {}));
+    return enviar(corpo).then(function (r) {
+      if (!insistir || r.motivo !== 'SEM_RESPOSTA') return r;
+      return new Promise(function (ok) { setTimeout(ok, ESPERA); }).then(function () { return enviar(corpo); });
+    });
+  }
+
+  /* REDE: o aparelho sabe que está sem internet. SEM_RESPOSTA: a consulta falhou ou
+     o Google devolveu uma página de erro no lugar da resposta. */
+  function enviar(corpo) {
+    if (navigator.onLine === false) return Promise.resolve({ ok: false, motivo: 'REDE' });
     return fetch(PORTAL_API, {
-      method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(Object.assign({ acao: acao, tokenCampo: s.token }, dados || {}))
+      method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: corpo
     }).then(function (r) { return r.json(); })
-      .catch(function () { return { ok: false, motivo: 'REDE' }; });
+      .catch(function () { return { ok: false, motivo: navigator.onLine === false ? 'REDE' : 'SEM_RESPOSTA' }; });
   }
 
   function esc(t) {
@@ -148,10 +160,11 @@
     el.querySelector('.sino-painel').hidden = false;
     el.querySelector('.sino-bt').setAttribute('aria-expanded', 'true');
     recado('Carregando…');
-    chamar('notifListar').then(function (r) {
+    chamar('notifListar', null, true).then(function (r) {
       if (!r.ok) {
         recado(r.motivo === 'SESSAO_CAMPO' ? 'Seu login expirou. Saia e entre de novo.'
           : r.motivo === 'REDE' ? 'Sem conexão. Tente de novo quando tiver sinal.'
+          : r.motivo === 'SEM_RESPOSTA' ? 'O servidor não respondeu. Confira a internet, feche o sino e abra de novo.'
           : 'Não consegui carregar agora. Tente de novo em alguns minutos.');
         return;
       }
@@ -189,11 +202,11 @@
     i.lida = true;
     if (contava) definir(Math.max(0, naoLidas - 1));
     desenhar();
-    chamar('notifMarcarLidas', { ids: [i.id] }).then(ir);
+    chamar('notifMarcarLidas', { ids: [i.id] }, true).then(ir);
   }
 
   function lerTodas() {
-    chamar('notifMarcarLidas', { todas: true }).then(function (r) {
+    chamar('notifMarcarLidas', { todas: true }, true).then(function (r) {
       if (!r.ok) return;
       itens.forEach(function (i) { i.lida = true; });
       definir(0);
