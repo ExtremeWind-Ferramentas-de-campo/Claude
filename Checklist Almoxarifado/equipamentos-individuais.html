@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <script src="../guard.js"></script>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://script.google.com https://script.googleusercontent.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://script.google.com https://script.googleusercontent.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#1d7a4b">
 <meta name="robots" content="noindex">
@@ -539,6 +539,121 @@ async function enviar(){
     return await res.json();
   }catch(_){ return null; }
 }
+/* ---------- PDF do que foi enviado (v1.17.0) ----------
+   Montado no próprio aparelho, com as respostas e as fotos do envio. O botão só
+   aparece depois que o servidor confirma. O jsPDF é baixado no primeiro uso. */
+const JSPDF = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+let GERANDO = false, ERRO_PDF = '';
+function carregarJsPDF(){
+  if(window.jspdf) return Promise.resolve();
+  return new Promise((ok, no) => {
+    const s = document.createElement('script');
+    s.src = JSPDF; s.onload = ok; s.onerror = () => { s.remove(); no(new Error('jspdf')); };
+    document.head.appendChild(s);
+  });
+}
+/* A fonte do PDF não tem emoji nem símbolos fora do alfabeto latino. */
+const txtPDF = s => String(s == null ? '' : s).replace(/[^\n\u0020-\u007e\u00a0-\u00ff\u2013\u2014\u2018-\u201d\u2022\u2026]/g, '').trim();
+function montarPDF(){
+  const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true });
+  const M = 14, LARG = 210 - 2 * M, FIM = 280, L = linhaRelatorio();
+  let y = 0;
+  const fonte = (tam, negrito, cor) => { doc.setFont('helvetica', negrito ? 'bold' : 'normal'); doc.setFontSize(tam); doc.setTextColor(...(cor || [30, 41, 51])); };
+  const cabe = alt => { if(y + alt > FIM){ doc.addPage(); y = 16; } };
+  const CINZA = [92, 106, 115], VERDE = [29, 122, 75], VERM = [176, 42, 30], AZUL = [31, 95, 158];
+  /* rótulo à esquerda e valor à direita, com quebra de linha */
+  const linha = (rot, val, cor) => {
+    fonte(9, true); const v = doc.splitTextToSize(txtPDF(val) || '-', 62);
+    fonte(9); const r = doc.splitTextToSize(txtPDF(rot), LARG - 68), alt = Math.max(v.length, r.length) * 4 + 2;
+    cabe(alt);
+    fonte(9, false, CINZA); doc.text(r, M + 2, y + 4);
+    fonte(9, true, cor); doc.text(v, M + LARG - 64, y + 4);
+    y += alt; doc.setDrawColor(228, 233, 238); doc.line(M, y, M + LARG, y);
+  };
+  const paragrafo = (rot, val) => {
+    fonte(9); const v = doc.splitTextToSize(rot + ': ' + txtPDF(val), LARG - 4);
+    v.forEach(t => { cabe(5); fonte(9); doc.text(t, M + 2, y + 4); y += 4.2; });
+    y += 1.5;
+  };
+
+  doc.setFillColor(...VERDE); doc.rect(0, 0, 210, 24, 'F');
+  fonte(14, true, [255, 255, 255]); doc.text('Checklist de Equipamentos Individuais', M, 11);
+  fonte(9, false, [255, 255, 255]); doc.text('Extreme Wind Blade Services', M, 17.5);
+  y = 28;
+  linha('Técnico', SS.nome + ' · mat. ' + SS.mat);
+  linha(S.lista && S.lista.projeto ? 'Projeto' : 'Itens em', S.local);
+  linha('Semana do relatório', S.sem);
+  linha('Enviado em', S.fim);
+  linha('Equipamentos', String(ITENS.length));
+  linha('Resultado do preenchimento', L.chk, L.eq === '-' ? VERDE : VERM);
+  if(S.obs.trim()){ y += 2; paragrafo('Observações gerais', S.obs); }
+
+  ITENS.forEach(e => {
+    const s = E(e.k), la = ficou(e), x = e.item;
+    const mau = i => s.r[i] && s.r[i] !== 'N/A' && s.r[i] !== e.perg[i][1];
+    const nc = e.perg.some((p, i) => mau(i));
+    fonte(11, true); const nome = doc.splitTextToSize(txtPDF(nomeIt(e)), LARG - 52);
+    y += 5; cabe(nome.length * 5 + 22);
+    const alt = nome.length * 5 + 3, cor = la ? AZUL : nc ? VERM : VERDE;
+    doc.setFillColor(238, 243, 247); doc.rect(M, y, LARG, alt, 'F');
+    doc.setFillColor(...cor); doc.rect(M, y, 1.4, alt, 'F');
+    fonte(11, true); doc.text(nome, M + 4, y + 5.4);
+    fonte(9, true, cor); doc.text(la ? 'Ficou no outro parque' : nc ? 'Não conforme' : 'Conforme', M + LARG - 2, y + 5.4, { align: 'right' });
+    y += alt;
+    linha('Item no almoxarifado', x.descricao + (x.qtd > 1 ? ' · qtd ' + x.qtd : ''));
+    linha('Registrado em', x.local);
+    if(x.outroParque && !la) linha('Onde está', 'Com o técnico');
+    if(!la){
+      e.campos.forEach(c => linha(c[1], s.c[c[0]]));
+      e.perg.forEach((p, i) => linha(p[0], s.r[i], mau(i) ? VERM : null));
+    }
+    if(s.obs.trim()){ y += 1; paragrafo(la ? 'Onde ficou' : 'Observação', s.obs); }
+    if(la) return;
+    /* fotos: duas por linha */
+    const cel = (LARG - 6) / 2;
+    for(let i = 0; i < e.fotos.length; i += 2){
+      const par = e.fotos.slice(i, i + 2).map(f => {
+        const ft = FOTO[e.k + '|' + f[0]]; fonte(8);
+        const leg = doc.splitTextToSize(txtPDF(f[1]), cel);
+        if(!ft) return { leg, h: 5 };
+        const p = doc.getImageProperties(ft.url), k = Math.min(cel / p.width, 90 / p.height);
+        return { leg, url: ft.url, w: p.width * k, h: p.height * k };
+      });
+      const topo = Math.max(...par.map(p => p.leg.length)) * 3.6 + 2, alto = topo + Math.max(...par.map(p => p.h)) + 3;
+      cabe(alto);
+      par.forEach((p, n) => {
+        const px = M + n * (cel + 6);
+        fonte(8, false, CINZA); doc.text(p.leg, px, y + 4);
+        if(p.url) doc.addImage(p.url, 'JPEG', px, y + topo + 1, p.w, p.h);
+        else doc.text('Foto enviada, mas não está mais neste aparelho.', px, y + topo + 4);
+      });
+      y += alto;
+    }
+  });
+
+  const n = doc.getNumberOfPages();
+  for(let i = 1; i <= n; i++){
+    doc.setPage(i); fonte(8, false, CINZA);
+    doc.text(txtPDF('Checklist ' + S.sem + ' · ' + SS.nome + ' · mat. ' + SS.mat), M, 290);
+    doc.text('Página ' + i + ' de ' + n, M + LARG, 290, { align: 'right' });
+  }
+  return doc.output('blob');
+}
+async function baixarPDF(){
+  if(GERANDO || !S.fim) return;
+  GERANDO = true; ERRO_PDF = ''; render();
+  try{
+    await carregarJsPDF();
+    const url = URL.createObjectURL(montarPDF()), a = document.createElement('a');
+    a.href = url; a.download = 'checklist-equipamentos-' + S.sem + '-mat' + SS.mat + '.pdf';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }catch(x){
+    ERRO_PDF = x && x.message === 'jspdf' ? 'O gerador de PDF não carregou. Confira a internet e toque de novo.' : 'Não consegui gerar o PDF agora. Toque de novo. Seu checklist já está enviado.';
+  }
+  GERANDO = false; render();
+}
+
 function render(){
   const trav = !!S.fim, pend = trav ? [] : pendencias(), total = ITENS.length, prontos = ITENS.filter(e => situacao(e).ok).length;
   const lista = S.lista, proj = lista && lista.projeto;
@@ -587,6 +702,8 @@ function render(){
     + (ERRO_ENVIO ? '<div class="msg erro" style="margin:0 0 8px">' + esc(ERRO_ENVIO) + '</div>' : '')
     + '<button type="button" class="btn pri" id="finalizar" style="width:100%"' + (pend.length || ENVIANDO ? ' disabled' : '') + '>'
     + (ENVIANDO ? 'Enviando fotos… não feche esta tela' : ERRO_ENVIO ? 'Enviar de novo' : 'Enviar checklist') + '</button></div>';
+  else h += '<div class="fim">' + (ERRO_PDF ? '<div class="msg erro" style="margin:0 0 8px">' + esc(ERRO_PDF) + '</div>' : '')
+    + '<button type="button" class="btn pri" id="pdf" style="width:100%"' + (GERANDO ? ' disabled' : '') + '>' + (GERANDO ? 'Gerando o PDF…' : 'Baixar PDF do checklist') + '</button></div>';
   $('app').innerHTML = h;
   if(fsel){ const el = document.querySelector(fsel); if(el){ el.focus(); try{ el.setSelectionRange(pos, pos); }catch(_){} } }
 }
@@ -632,6 +749,7 @@ $('app').addEventListener('click', async e => {
   }
   if(b.id === 'tentar') return buscarLista();
   if(b.id === 'reenviar') return reenviar();
+  if(b.id === 'pdf') return baixarPDF();
   if(b.id === 'finalizar'){
     if(pendencias().length || ENVIANDO) return;
     ENVIANDO = true; ERRO_ENVIO = ''; render();

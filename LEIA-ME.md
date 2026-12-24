@@ -2,6 +2,12 @@
 
 ## Histórico de versões
 
+### v1.17.0 — 24/12/2026 — PDF do checklist de Equipamentos Individuais
+
+- `Checklist Almoxarifado/equipamentos-individuais.html`: depois do envio, o botão "Baixar PDF do checklist" aparece no fim da página. O PDF traz os dados do técnico, as respostas, as observações e as fotos carimbadas de cada item.
+- É montado no aparelho (jsPDF, já usado nos checklists de frota) e só depois que o servidor confirma o envio. Vale no dia do envio e no mesmo aparelho; não inclui as fotos reenviadas na correção.
+- Apps Script não muda.
+
 ### v1.16.0 — 23/12/2026 — Sino de notificações na Ferramenta de Campo
 
 - `sino.js` (novo): sino ao lado do botão de tema, na tela inicial, em Ferramentas de Campo, em Meus Dados e no menu Checklist. Mostra quantos avisos não foram lidos; tocar no aviso marca como lido e abre a tela dele.
