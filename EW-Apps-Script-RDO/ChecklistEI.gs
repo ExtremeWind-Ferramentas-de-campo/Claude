@@ -40,7 +40,14 @@ function checklistEI(dados) {
   if (dados.etapa === 'comprovante') return eiComprovante_(s, dados);
   var d = dados.envio || {};
   var sem = String(d.sem || '');
-  var janela = eiJanela_(new Date());
+  var props = PropertiesService.getScriptProperties(), token, base, janela;
+  try {
+    token = getDropboxToken(props);
+    base = eiPastaBase(token, props);
+    janela = eiJanelaDoTecnico_(s.mat, new Date(), eiPrazosExtras_(token, props, base), function (j) {
+      return eiTemEnvio_(eiBaixarJson(token, props, base + '/' + EI_SUBPASTA + '/' + j.sem + '/indice.json'), s.mat, j);
+    });
+  } catch (e) { return { ok: false, erro: 'Não foi possível conferir o prazo agora: ' + e.message }; }
   if (!janela.aberta) return { ok: false, encerrado: true, erro: 'O prazo deste checklist acabou na segunda-feira. O próximo abre na quarta-feira.' };
   if (sem !== janela.sem) return { ok: false, erro: 'A semana do checklist mudou. Feche e abra esta tela de novo.' };
   /* v1.15.0: todos os equipamentos no nome do técnico, em qualquer parque. O local do envio
@@ -69,13 +76,10 @@ function checklistEI(dados) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) return { ok: false, retentar: true, erro: 'Servidor ocupado. Tente de novo em 1 minuto.' };
   try {
-    var props = PropertiesService.getScriptProperties();
-    var token = getDropboxToken(props);
-    var base = eiPastaBase(token, props);
     /* um envio por checklist: conferido dentro da trava, antes de subir qualquer foto */
     var caminhoIndice = base + '/' + EI_SUBPASTA + '/' + sem + '/indice.json';
     var indice = eiBaixarJson(token, props, caminhoIndice) || [];
-    if (indice.some(function (x) { return String(x.mat) === String(s.mat) && eiNaJanela_(x.recebidoEm, janela); }))
+    if (eiTemEnvio_(indice, s.mat, janela))
       return { ok: false, jaEnviado: true, erro: 'Você já enviou o checklist desta semana.' };
     var agora = new Date();
     var tz = Session.getScriptTimeZone() || 'America/Sao_Paulo';
@@ -106,6 +110,7 @@ function checklistEI(dados) {
       observacoes: String(d.observacoes || '-'),
       foraDoNome: d.foraDoNome || [],
       itens: enviados,
+      foraDoPrazo: !!janela.extra,   /* v1.19.0: enviado com o prazo extra que o Almoxarifado liberou */
       /* item registrado em parque diferente do que o técnico está */
       ficouOutroParque: ficou.length,
       comigoOutroParque: enviados.filter(function (c) { return permitidos[c].outroParque && ficou.indexOf(String(c)) === -1; }).length,
@@ -162,10 +167,11 @@ function eiUltimoEnvio(token, props, base, mat) {
     .filter(function (x) { return x['.tag'] === 'folder' && /^W\d{1,2}$/i.test(x.name); })
     .sort(function (a, b) { return peso(b.name) - peso(a.name); })
     .slice(0, 3);
-  var achado = null;
+  var achado = null, enviadas = {};   /* semana -> recebidoEm */
   semanas.forEach(function (sw) {
     var indice = eiBaixarJson(token, props, raiz + '/' + sw.name + '/indice.json') || [];
     var x = indice.filter(function (i) { return String(i.mat) === String(mat); })[0];
+    if (x) enviadas[sw.name.toUpperCase()] = x.recebidoEm;
     if (x && (!achado || String(x.recebidoEm) > String(achado.reg.recebidoEm))) achado = { sem: sw.name, reg: x };
   });
   if (!achado) return null;
@@ -175,6 +181,7 @@ function eiUltimoEnvio(token, props, base, mat) {
   achado.decisao = dec && dec.recebidoEm === achado.reg.recebidoEm ? dec : null;
   achado.reenvio = ree && achado.decisao && ree.recebidoEm === achado.reg.recebidoEm && ree.rodada === achado.decisao.rodada ? ree : null;
   achado.pastaSem = pastaSem;
+  achado.enviadas = enviadas;
   return achado;
 }
 
@@ -206,8 +213,40 @@ function eiJanela_(agora) {
   return { sem: 'W' + sem, aberta: t < fim, inicio: new Date(ini + FUSO).toISOString(),
            prazo: new Date(fim + FUSO - 60000).toISOString(), proxima: new Date(ini + 7 * DIA + FUSO).toISOString() };
 }
-function eiNaJanela_(recebidoEm, janela) {
-  return String(recebidoEm) >= janela.inicio && String(recebidoEm) < janela.proxima;
+/* É deste checklist, e não do de mesmo número do ano passado? O envio fora do prazo pode
+   chegar dias depois de o próximo ter aberto. */
+function eiDesteChecklist_(recebidoEm, janela) {
+  var dias = (new Date(recebidoEm) - new Date(janela.inicio)) / 86400000;
+  return dias >= 0 && dias < 60;
+}
+function eiTemEnvio_(indice, mat, janela) {
+  return (indice || []).some(function (x) { return String(x.mat) === String(mat) && eiDesteChecklist_(x.recebidoEm, janela); });
+}
+
+/* ---------- v1.19.0: envio fora do prazo ----------
+   O técnico pede e o Almoxarifado responde no Portal (PrazoChecklistEI.gs), que grava
+   prazos_extras.json. Aqui o arquivo só é lido. Sem ele vale o prazo normal. */
+function eiPrazosExtras_(token, props, base) {
+  try { return eiBaixarJson(token, props, base + '/' + EI_SUBPASTA + '/prazos_extras.json') || {}; } catch (e) { return {}; }
+}
+/* O checklist que vale agora para este técnico: o atrasado, se foi liberado, ainda está no
+   prazo extra e não foi enviado; senão o da semana, com o pedido dele (se houver).
+   enviou(janela): este técnico já enviou esse checklist? */
+function eiJanelaDoTecnico_(mat, agora, extras, enviou) {
+  var normal = eiJanela_(agora), fim = '|' + mat;
+  var liberados = Object.keys(extras).filter(function (k) {
+    return k.slice(-fim.length) === fim && extras[k].status === 'LIBERADO' && new Date(extras[k].ate) >= agora;
+  }).sort();
+  for (var i = 0; i < liberados.length; i++) {
+    var j = eiJanela_(new Date(liberados[i].slice(0, 10) + 'T12:00:00-03:00'));
+    j.aberta = j.extra = true;
+    j.prazo = extras[liberados[i]].ate;
+    j.proxima = normal.proxima;
+    if (!enviou(j)) return j;
+  }
+  var p = extras[new Date(new Date(normal.inicio) - 3 * 3600000).toISOString().slice(0, 10) + fim];
+  if (p) normal.pedido = { status: p.status, em: p.pedidoEm, ate: p.ate, resposta: p.resposta };
+  return normal;
 }
 
 /* Dados do PDF do técnico: só o último envio DELE. Sem dados.fotos devolve as respostas
@@ -266,9 +305,11 @@ function eiStatus(s) {
   try {
     var props = PropertiesService.getScriptProperties();
     var token = getDropboxToken(props);
-    var a = eiUltimoEnvio(token, props, eiPastaBase(token, props), s.mat);
-    var agora = new Date(), janela = eiJanela_(agora);
-    janela.enviado = !!a && eiNaJanela_(a.reg.recebidoEm, janela);
+    var base = eiPastaBase(token, props), agora = new Date();
+    var a = eiUltimoEnvio(token, props, base, s.mat);
+    var enviou = function (j) { return !!a && !!a.enviadas[j.sem] && eiDesteChecklist_(a.enviadas[j.sem], j); };
+    var janela = eiJanelaDoTecnico_(s.mat, agora, eiPrazosExtras_(token, props, base), enviou);
+    janela.enviado = enviou(janela);
     if (!a) return { ok: true, envio: null, janela: janela };
     var d = a.decisao;
     var prazoAval = eiPrazoAvaliacao(a.reg.recebidoEm);

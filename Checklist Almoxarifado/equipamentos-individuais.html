@@ -342,9 +342,20 @@ async function postar(corpo){
 async function carregarStatus(){
   const r = await postar({ acao: 'checklistEI', etapa: 'status', token: SS.token });
   if(r && r.sessao === false){ sair(); return; }
-  ST = r && r.ok ? r : null;
+  const st = r && r.ok ? r : null;
+  if(st && st.janela && st.janela.sem !== S.sem) await trocarSemana(st.janela.sem);
+  ST = st;
   SITUACAO = ST ? 'ok' : 'erro';
   render();
+}
+/* v1.19.0: o servidor diz qual checklist vale agora. Muda no mesmo dia quando o Almoxarifado
+   libera um atrasado (o rascunho serve) e depois de enviar o atrasado (começa outro). */
+async function trocarSemana(sem){
+  if(!S.fim){ S.sem = sem; guardar(); return; }
+  for(const id of Object.keys(FOTO)){ soltar(id); delete FOTO[id]; await apagarFoto(id); }
+  const lista = S.lista;
+  S = Object.assign(novo(), { sem: sem, local: S.local, lista: lista });
+  guardar();
 }
 const quando = iso => { const d = new Date(iso); return ['dom','seg','ter','qua','qui','sex','sáb'][d.getDay()] + ' ' + dataBR(d).slice(0, 5) + ' ' + hora(d); };
 function falta(iso){
@@ -692,13 +703,46 @@ function botaoPDF(){
     + '<button type="button" class="btn pri" id="pdf" style="width:100%"' + (GERANDO ? ' disabled' : '') + '>' + esc(GERANDO || 'Baixar PDF do checklist') + '</button></div>';
 }
 /* Já enviou neste checklist, ou o prazo acabou: não há formulário para preencher. */
+/* ---------- v1.19.0: pedir para enviar fora do prazo ----------
+   O pedido vai para o Portal (PrazoChecklistEI.gs), que avisa o Almoxarifado. */
+const PORTAL_API = 'https://script.google.com/macros/s/AKfycbyIT6qWi8CXQog8eQ6EHg65_CDVc1JPevbCGUj9wziNuhHDhyWXmOXvk-9shPrNwuxe/exec';
+const ERROS_PEDIDO = {
+  SEM_MOTIVO: 'Escreva o motivo do atraso.',
+  AINDA_ABERTO: 'O checklist ainda está aberto. Feche e abra esta tela de novo.',
+  JA_ENVIADO: 'Você já enviou este checklist. Feche e abra esta tela de novo.'
+};
+const PEDIDO = { aberto: false, motivo: '', enviando: false, erro: '' };
+async function pedirPrazo(){
+  if(PEDIDO.enviando) return;
+  if(PEDIDO.motivo.trim().length < 5){ PEDIDO.erro = ERROS_PEDIDO.SEM_MOTIVO; return render(); }
+  PEDIDO.enviando = true; PEDIDO.erro = ''; render();
+  let r = null;
+  try{ r = await (await fetch(PORTAL_API, { method: 'POST', body: JSON.stringify({ acao: 'checklistPrazoPedir', tokenCampo: SS.token, motivo: PEDIDO.motivo }) })).json(); }catch(_){}
+  PEDIDO.enviando = false;
+  if(r && r.ok){ ST.janela.pedido = r.pedido; PEDIDO.aberto = false; }
+  else if(r && r.motivo === 'SESSAO_CAMPO') return sair();
+  else PEDIDO.erro = (r && ERROS_PEDIDO[r.motivo]) || 'Não consegui enviar o pedido agora. Confira a internet e tente de novo.';
+  render();
+}
+function painelPedido(){
+  const p = ST.janela.pedido, recado = p && p.resposta ? ' Recado: ' + esc(p.resposta) : '';
+  if(p && !p.status) return '<section class="panel"><div class="msg info" style="margin-top:0"><b>Pedido enviado ' + quando(p.em) + '.</b> O Almoxarifado vai responder e o aviso chega no sino. Se for liberado, o checklist abre aqui.</div></section>';
+  if(p && p.status === 'RECUSADO') return '<section class="panel"><div class="msg erro" style="margin-top:0"><b>O Almoxarifado não liberou o envio fora do prazo.</b>' + recado + '</div></section>';
+  const venceu = p ? '<div class="msg aviso" style="margin-top:0">O prazo extra acabou ' + quando(p.ate) + ' e o checklist não foi enviado.</div>' : '';
+  if(!PEDIDO.aberto) return '<section class="panel">' + venceu + '<button type="button" class="btn pri" id="abrirPedido" style="width:100%' + (venceu ? ';margin-top:10px' : '') + '">Solicitar envio fora do prazo</button></section>';
+  return '<section class="panel"><label class="lbl" for="motivoPedido">Por que não enviou no prazo?</label>'
+    + '<textarea id="motivoPedido" maxlength="300"' + (PEDIDO.enviando ? ' disabled' : '') + '>' + esc(PEDIDO.motivo) + '</textarea>'
+    + (PEDIDO.erro ? '<div class="msg erro">' + esc(PEDIDO.erro) + '</div>' : '')
+    + '<button type="button" class="btn pri" id="enviarPedido" style="width:100%;margin-top:10px"' + (PEDIDO.enviando ? ' disabled' : '') + '>' + (PEDIDO.enviando ? 'Enviando…' : 'Enviar pedido ao Almoxarifado') + '</button></section>';
+}
+
 function telaSemFormulario(){
   const j = ST.janela, dia = iso => { const d = new Date(iso); return ['domingo','segunda','terça','quarta','quinta','sexta','sábado'][d.getDay()] + ', ' + dataBR(d).slice(0, 5); };
   const prox = j ? ' O próximo checklist abre ' + dia(j.proxima) + '.' : '';
   const pend = painelPend(), e = ST.envio;
   if(jaEnviou()) return (pend || '<section class="panel pendp info"><b>Checklist ' + esc(e.sem) + ' · enviado ' + esc(e.data) + '</b></section>')
     + '<section class="panel"><b>Você já enviou o checklist desta semana.</b><div class="eq-meta" style="margin-top:4px">Só é possível reenviar a foto de um item que o Almoxarifado recusar.' + prox + '</div></section>' + botaoPDF();
-  return pend + '<section class="panel"><div class="msg aviso" style="margin-top:0"><b>O prazo do checklist ' + esc(j.sem) + ' acabou em ' + dia(j.prazo) + '.</b> Você não enviou a tempo.' + prox + '</div></section>';
+  return pend + '<section class="panel"><div class="msg aviso" style="margin-top:0"><b>O prazo do checklist ' + esc(j.sem) + ' acabou em ' + dia(j.prazo) + '.</b> Você não enviou a tempo.' + prox + '</div></section>' + painelPedido();
 }
 
 function render(){
@@ -718,7 +762,8 @@ function render(){
     return;
   }
   const foco = document.activeElement, fsel = foco && foco.matches && foco.matches('input[type=text],textarea') ? ['data-campo','data-obs','id'].map(a => foco.getAttribute(a) && '[' + a + '="' + foco.getAttribute(a) + '"]').find(Boolean) : null, pos = fsel ? foco.selectionStart : 0;
-  let h = painelPend() + '<section class="panel"><div class="grid2">'
+  const extra = !trav && ST && ST.janela && ST.janela.extra ? '<section class="panel"><div class="msg aviso" style="margin-top:0"><b>Checklist ' + esc(S.sem) + ' liberado fora do prazo.</b> Envie até ' + quando(ST.janela.prazo) + '.</div></section>' : '';
+  let h = painelPend() + extra + '<section class="panel"><div class="grid2">'
     + '<div><span class="lbl">Nome completo</span><div class="fixo">' + cadeado + esc(SS.nome) + ' · mat. ' + esc(SS.mat) + '</div></div>'
     + '<div><span class="lbl">Data · semana do relatório</span><div class="fixo">' + cadeado + esc(S.dia) + ' · ' + esc(S.sem) + '</div></div>'
     + (proj ? '<div class="full"><span class="lbl">Projeto em que você está</span><div class="fixo">' + cadeado + esc(S.local) + (proj.cliente ? ' · ' + esc(proj.cliente) : '') + '</div></div>'
@@ -760,6 +805,7 @@ function render(){
 $('app').addEventListener('input', e => {
   const t = e.target;
   if(t.id === 'obsGeral'){ S.obs = t.value; guardar(); return; }
+  if(t.id === 'motivoPedido'){ PEDIDO.motivo = t.value; return; }
   else if(t.dataset.campo){ const [k, c] = t.dataset.campo.split('|'); E(k).c[c] = t.value; }
   else if(t.dataset.obs){ E(t.dataset.obs).obs = t.value; }
   else return;
@@ -796,6 +842,8 @@ $('app').addEventListener('click', async e => {
     guardar(); return render();
   }
   if(b.id === 'tentar') return buscarLista();
+  if(b.id === 'abrirPedido'){ PEDIDO.aberto = true; render(); return $('motivoPedido').focus(); }
+  if(b.id === 'enviarPedido') return pedirPrazo();
   if(b.id === 'reenviar') return reenviar();
   if(b.id === 'pdf') return baixarPDF();
   if(b.id === 'finalizar'){

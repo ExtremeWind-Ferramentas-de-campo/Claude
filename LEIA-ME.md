@@ -2,6 +2,12 @@
 
 ## Histórico de versões
 
+### v1.19.0 — 29/12/2026 — Checklist EI: solicitar envio fora do prazo
+- Quem perdeu o prazo vê o botão **Solicitar envio fora do prazo**, escreve o motivo e o Almoxarifado responde no Portal Administrativo (v1.38.0). Liberado, o checklist atrasado abre até a hora marcada, na semana dele, mesmo que o próximo já tenha aberto. Recusado, vale o próximo.
+- `Checklist Almoxarifado/equipamentos-individuais.html` e `meus-dados/equipamentos.html`: o botão, a situação do pedido e o prazo que vale para o técnico.
+- `EW-Apps-Script-RDO/ChecklistEI.gs`: lê `prazos_extras.json` (gravado só pelo Portal). O envio atrasado leva `foraDoPrazo: true`.
+- Ordem: Apps Script do Portal, Apps Script do RDO, depois as páginas.
+
 ### v1.18.3 — 29/12/2026 — Checklist EI: envio liberado só em 29/12
 - `EW-Apps-Script-RDO/ChecklistEI.gs`: `EI_DIAS_LIBERADOS` lista os dias em que todos podem enviar fora do prazo. Hoje só tem 29/12/2026: aberto até 23:59, conta como W52, e se fecha sozinho. Continua um envio por técnico. Apps Script do RDO: versão 76.
 
