@@ -758,7 +758,7 @@ function gravarSheets(dados, id, linkPdf, props, matLogin, sobrescreveu) {
   var linhasAtv = (dados.atividades || []).map(function (a, i) {
     return [
       id, na(dados.parque), na(dados.data_exp), na(dados.turbina), na(dados.blade),
-      i + 1, na(a.ini), na(a.fim), na(a.tipo), na(a.obs)
+      i + 1, na(a.ini), na(a.fim), na(a.tipo), na(emUmaLinha(a.obs))
     ];
   });
 
@@ -778,6 +778,18 @@ function gravarSheets(dados, id, linkPdf, props, matLogin, sobrescreveu) {
       + ' (nada ficou pela metade, mas o RDO NAO foi salvo)');
   }
   return gravou;
+}
+
+/**
+ * Junta em uma linha a observação digitada com Enter: no Excel a quebra some
+ * (a célula sai sem "Quebrar texto"). Depois de pontuação entra só um espaço;
+ * nos outros casos, " / ".
+ */
+function emUmaLinha(v) {
+  if (typeof v !== 'string') return v;
+  return v.trim()
+    .replace(/([,;:=.(-])\s*[\r\n]\s*/g, '$1 ')
+    .replace(/\s*[\r\n]\s*/g, ' / ');
 }
 
 /** Cria a aba Atividades com o cabeçalho padrão (mesma lógica de Funcionarios). */

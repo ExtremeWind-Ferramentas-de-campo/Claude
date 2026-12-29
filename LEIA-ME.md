@@ -2,6 +2,11 @@
 
 ## Histórico de versões
 
+### v1.18.1 — 29/12/2026 — RDO: observação da atividade gravada em uma linha
+
+- `EW-Apps-Script-RDO/RDO.gs`: a observação digitada com Enter vai para a aba Atividades em uma linha só ("Vento alto / Problema com o elevador"). No Excel a quebra de linha sumia. O PDF, o e-mail e o formulário não mudam.
+- Precisa colar o `RDO.gs` no Apps Script do RDO e publicar uma nova versão. O `sw.js` não muda.
+
 ### v1.18.0 — 24/12/2026 — Checklist EI: um envio por semana, prazo e PDF em qualquer dia
 
 - `EW-Apps-Script-RDO/ChecklistEI.gs`: um envio por técnico em cada checklist, aberto de quarta 00:00 a segunda 23:59. Depois de enviado, só a foto recusada pode ser reenviada. Quem não enviou no prazo espera o próximo. Apps Script do RDO: versão 74.
