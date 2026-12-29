@@ -193,11 +193,15 @@ function eiPrazoAvaliacao(iso) {
    O checklist da semana abre na quarta 00:00 e recebe envios até segunda 23:59; a terça
    fica para a avaliação. O número é o da semana ISO da quinta (W52 = 23/12 a 29/12/2026).
    Contas no relógio de Brasília (UTC-3, sem horário de verão). */
+/* Dias em que o envio foi liberado para todos fora do prazo, a pedido. Vale só no próprio
+   dia (até 23:59) e se fecha sozinho. */
+var EI_DIAS_LIBERADOS = ['2026-12-29'];
 function eiJanela_(agora) {
   var DIA = 86400000, FUSO = 3 * 3600000;
   var t = agora.getTime() - FUSO, hoje = Math.floor(t / DIA) * DIA;
   var ini = hoje - ((new Date(hoje).getUTCDay() + 4) % 7) * DIA;   /* quarta */
   var fim = ini + 6 * DIA, quinta = new Date(ini + DIA);           /* fim = terça 00:00 */
+  if (EI_DIAS_LIBERADOS.indexOf(new Date(hoje).toISOString().slice(0, 10)) !== -1) fim = Math.max(fim, hoje + DIA);
   var sem = Math.floor((quinta.getTime() - Date.UTC(quinta.getUTCFullYear(), 0, 1)) / DIA / 7) + 1;
   return { sem: 'W' + sem, aberta: t < fim, inicio: new Date(ini + FUSO).toISOString(),
            prazo: new Date(fim + FUSO - 60000).toISOString(), proxima: new Date(ini + 7 * DIA + FUSO).toISOString() };

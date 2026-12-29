@@ -2,6 +2,9 @@
 
 ## Histórico de versões
 
+### v1.18.3 — 29/12/2026 — Checklist EI: envio liberado só em 29/12
+- `EW-Apps-Script-RDO/ChecklistEI.gs`: `EI_DIAS_LIBERADOS` lista os dias em que todos podem enviar fora do prazo. Hoje só tem 29/12/2026: aberto até 23:59, conta como W52, e se fecha sozinho. Continua um envio por técnico. Apps Script do RDO: versão 76.
+
 ### v1.18.2 — 29/12/2026 — Versão do portal à vista
 - Selo azul com a versão na tela de login e na inicial.
   O número fica num lugar só, no fim do `index.html` (`[data-versao]`). **Todo commit de versão troca esse número junto com o topo deste LEIA-ME.**
