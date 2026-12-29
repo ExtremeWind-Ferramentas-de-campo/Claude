@@ -2,6 +2,10 @@
 
 ## Histórico de versões
 
+### v1.18.2 — 29/12/2026 — Versão do portal à vista
+- Selo azul com a versão na tela de login e na inicial.
+  O número fica num lugar só, no fim do `index.html` (`[data-versao]`). **Todo commit de versão troca esse número junto com o topo deste LEIA-ME.**
+
 ### v1.18.1 — 29/12/2026 — RDO: observação da atividade gravada em uma linha
 
 - `EW-Apps-Script-RDO/RDO.gs`: a observação digitada com Enter vai para a aba Atividades em uma linha só ("Vento alto / Problema com o elevador"). No Excel a quebra de linha sumia. O PDF, o e-mail e o formulário não mudam.

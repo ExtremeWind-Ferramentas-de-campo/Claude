@@ -119,6 +119,7 @@
   .app-card.app-bloq .go{color:var(--muted)}
   .app-card.app-bloq:hover .go i{transform:none}
 
+  .versao{display:inline-block;vertical-align:middle;font:700 .8rem/1 system-ui,sans-serif;letter-spacing:.02em;text-transform:none;color:#fff;background:#00679a;border-radius:20px;padding:6px 11px;white-space:nowrap}
   footer{text-align:center;color:var(--muted);font-size:.8rem;padding:22px 16px 10px;
     text-shadow:0 1px 8px rgba(255,255,255,.3)}
   :root[data-theme="dark"] footer{text-shadow:0 1px 10px rgba(0,0,0,.5)}
@@ -193,7 +194,7 @@
            onerror="this.parentNode.innerHTML='<span class=\'brand-fallback\'>EXTREME WIND</span>'">
     </span>
     <h1 class="login-tit">Ferramentas de Campo</h1>
-    <div class="login-sub">Extreme Wind Blade Services</div>
+    <div class="login-sub">Extreme Wind Blade Services <span class="versao" data-versao title="Versão do portal"></span></div>
 
     <div id="loginMsg" class="login-msg"></div>
 
@@ -271,7 +272,7 @@
 
   <div>
     <h1 id="tituloTela">Início</h1>
-    <p class="subtitle">Extreme Wind Blade Services</p>
+    <p class="subtitle">Extreme Wind Blade Services <span class="versao" data-versao title="Versão do portal"></span></p>
   </div>
 
   <div class="sessao">
@@ -677,6 +678,10 @@ if(sessao){
 <script>
 /* PWA — registra o service worker (uso offline) */
 if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});}
+</script>
+<script>
+/* Versão deste portal, à vista na tela inicial e no login. Trocar em TODO commit de versão, igual ao topo do LEIA-ME.md. */
+document.querySelectorAll('[data-versao]').forEach(function (el) { el.textContent = 'v1.18.2'; });
 </script>
 </body>
 </html>
