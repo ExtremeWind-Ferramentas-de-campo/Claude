@@ -2,6 +2,10 @@
 
 ## Histórico de versões
 
+### v1.19.1 — 30/12/2026 — Recebimento de Materiais volta a abrir sem internet
+- `sw.js`: volta a linha `recebimento-materiais/index.html` na lista de telas guardadas no aparelho. Tinha entrado em 03/12 e saiu em 09/12, quando uma cópia antiga do `sw.js` foi enviada por cima. O envio do comprovante continua exigindo internet.
+- Cache `ew-site-v89` → `ew-site-v90`.
+
 ### v1.19.0 — 29/12/2026 — Checklist EI: solicitar envio fora do prazo
 - Quem perdeu o prazo vê o botão **Solicitar envio fora do prazo**, escreve o motivo e o Almoxarifado responde no Portal Administrativo (v1.38.0). Liberado, o checklist atrasado abre até a hora marcada, na semana dele, mesmo que o próximo já tenha aberto. Recusado, vale o próximo.
 - `Checklist Almoxarifado/equipamentos-individuais.html` e `meus-dados/equipamentos.html`: o botão, a situação do pedido e o prazo que vale para o técnico.
